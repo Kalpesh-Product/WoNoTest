@@ -1,4 +1,4 @@
-import { Navigate, createBrowserRouter } from "react-router-dom";
+import { Navigate, Outlet, createBrowserRouter } from "react-router-dom";
 import MainLayout from "../layouts/MainLayout";
 import AuthLayout from "../layouts/AuthLayout";
 import LoginPage from "../pages/LoginPage/LoginPage";
@@ -12,7 +12,9 @@ import Access from "../pages/Access/Access";
 import AccessProfile from "../pages/Access/AccessProfile";
 import Notifications from "../pages/Notifications";
 import Chat from "../pages/Chat";
-import LogPage from "../pages/LogPage";
+import LogAccess from "../pages/Logs/LogAccess";
+import LogPermissions from "../pages/Logs/LogPermissions";
+import LogModuleLogs from "../pages/Logs/LogModuleLogs";
 import Profile from "../pages/Profile/Profile";
 
 //Reports Pages
@@ -70,7 +72,6 @@ import Payslip from "../pages/Dashboard/HrDashboard/Complaince/EmployeeDetail/Pa
 import HolidaysEvents from "../pages/Dashboard/HrDashboard/Complaince/HoildaysEvents";
 import ViewVendors from "../pages/Dashboard/HrDashboard/Complaince/ViewVendors";
 import HrPayroll from "../pages/Dashboard/HrDashboard/Finance/HrPayroll";
-import ViewPayroll from "../pages/Dashboard/HrDashboard/Finance/ViewPayroll";
 import PayrollSummary from "../pages/Dashboard/HrDashboard/Finance/PayrollSummary";
 import PayrollEntry from "../pages/Dashboard/HrDashboard/Finance/PayrollEntry";
 import MonthlyAttendanceSummary from "../pages/Dashboard/HrDashboard/Mixbag/MonthlyAttendanceSummary";
@@ -135,6 +136,14 @@ import AssignedTaskReports from "../pages/Tasks/TaskReports.jsx/AssignedTaskRepo
 import DepartmentTaskReports from "../pages/Tasks/TaskReports.jsx/DepartmentTaskReports";
 import SalesDashboardLayout from "../pages/Dashboard/SalesDashboard/SalesDashboardLayout";
 import SalesDashboard from "../pages/Dashboard/SalesDashboard/SalesDashboard";
+import SalesDashboard1 from "../pages/Dashboard/SalesDashboard/SalesDashboard1";
+import VirtualOfficeDashboard from "../pages/Dashboard/SalesDashboard/VerticalDashboards/VirtualOfficeDashboard";
+import CoWorkingDashboard from "../pages/Dashboard/SalesDashboard/VerticalDashboards/CoWorkingDashboard";
+import MeetingRoomDashboard from "../pages/Dashboard/SalesDashboard/VerticalDashboards/MeetingRoomDashboard";
+import DayPassDashboard from "../pages/Dashboard/SalesDashboard/VerticalDashboards/DayPassDashboard";
+import WorkationDashboard from "../pages/Dashboard/SalesDashboard/VerticalDashboards/WorkationDashboard";
+import AlternateChannelDashboard from "../pages/Dashboard/SalesDashboard/VerticalDashboards/AlternateChannelDashboard";
+import SidebarDropdown from "../components/SidebarDropdown";
 import TotalRevenueLayout from "../pages/Dashboard/SalesDashboard/TotalRevenueLayout";
 import TotalRevenue from "../pages/Dashboard/SalesDashboard/TotalRevenue";
 import ViewTemplate from "../pages/Dashboard/HrDashboard/Data/ViewTemplate";
@@ -167,6 +176,7 @@ import SalesPayment from "../pages/Dashboard/SalesDashboard/SalesFinance/SalesPa
 import UniqueClients from "../pages/Dashboard/SalesDashboard/UniqueClients";
 import MemberDetails from "../pages/Dashboard/SalesDashboard/ViewClients/MemberDetails";
 import SalesMixBag from "../pages/Dashboard/SalesDashboard/SalesMixBag";
+import SalesPartners from "../pages/Dashboard/SalesDashboard/SalesPartners";
 import ExternalClient from "../pages/Dashboard/SalesDashboard/ExternalClient";
 import InternalMeetingsDashboard from "../pages/Dashboard/SalesDashboard/InternalMeetingsDashboard";
 import ExternalClientCompanies from "../pages/Dashboard/SalesDashboard/ExternalClientCompanies";
@@ -175,6 +185,7 @@ import ExternalClientLayout from "../pages/Dashboard/SalesDashboard/ExternalClie
 import ExternalCompanyMeetings from "../pages/Dashboard/SalesDashboard/ExternalCompanyMeetings";
 import EarningsLayout from "../pages/Dashboard/SalesDashboard/EarningsLayout";
 import FinanceDashboard from "../pages/Dashboard/FinanceDashboard/FinanceDashboard";
+import FinanceDashboard1 from "../pages/Dashboard/FinanceDashboard/financeDashboard1";
 
 import InvestorDashboard from "../pages/Dashboard/InvestorDashboard/InvestorDashboard";
 import AdminstartionLayout from "../pages/Dashboard/AdminDashboard/AdminstartionLayout";
@@ -328,6 +339,7 @@ import BillingsLayout from "../pages/Dashboard/FinanceDashboard/Billing/Billings
 import VoucherRequest from "../pages/Dashboard/FinanceDashboard/Billing/VoucherRequest";
 import BudgetRequest from "../pages/Dashboard/FinanceDashboard/Billing/BudgetRequest";
 import BudgetHistory from "../pages/Dashboard/FinanceDashboard/Billing/BudgetHistory";
+import ManageBudgets from "../pages/Dashboard/FinanceDashboard/Billing/ManageBudgets";
 import FinanceBudgetLayout from "../pages/Dashboard/FinanceDashboard/Finance/FinanceBudgetLayout";
 import FinanceBudget from "../pages/Dashboard/FinanceDashboard/Finance/FinanceBudget";
 import DeptWiseBudget from "../pages/Dashboard/FinanceDashboard/Finance/DeptWiseBudget";
@@ -396,6 +408,15 @@ import PerformanceDepartmentKPA from "../pages/Performance/PerformanceDepartment
 import PerformanceKra from "../pages/Performance/DepartmentDetails/PerformanceKra";
 import PerformanceIndividualKra from "../pages/Performance/DepartmentDetails/PerformanceIndividualKra";
 import PerformanceIndividualKpa from "../pages/Performance/DepartmentDetails/PerformanceIndividualKpa";
+import KraKpaIndividualMonthlyKpa from "../pages/Performance/KraKpaIndividualMonthlyKpa";
+import KraKpaDueTask from "../pages/Performance/KraKpaDueTask";
+import KraKpaDailyLogs from "../pages/Performance/KraKpaDailyLogs";
+import KraKpaPendingApprovals from "../pages/Performance/KraKpaPendingApprovals";
+import KraKpaRating from "../pages/Performance/KraKpaRating";
+import KraKpaDepartmentEntry from "../pages/Performance/KraKpaDepartmentEntry";
+import KraKpaIndividualLayout from "../pages/Performance/KraKpaIndividualLayout";
+import KraKpaEmployeeDashboard from "../pages/Performance/KraKpaEmployeeDashboard";
+import KraKpaMemberDashboardLayout from "../pages/Performance/KraKpaMemberDashboardLayout";
 import PerformanceTeamKra from "../pages/Performance/DepartmentDetails/PerformanceTeamKra";
 import PerformanceTeamKpa from "../pages/Performance/DepartmentDetails/PerformanceTeamKpa";
 import PerformanceAnnual from "../pages/Performance/DepartmentDetails/PerformanceAnnual";
@@ -447,7 +468,6 @@ import DepartmentVoucherHistory from "../components/Pages/DepartmentVoucherHisto
 import DepartmentRejectedVoucher from "../components/Pages/DepartmentRejectedVoucher";
 import ItOfficesNew from "../pages/Dashboard/ItDashboard/ItOffices/ItOfficessNew";
 import AdminOfficesNew from "../pages/Dashboard/AdminDashboard/AdminOffices/AdminOfficesNew";
-import PayrollReports from "../pages/Dashboard/HrDashboard/Data/PayrollReports";
 import ComplianceData from "../pages/Dashboard/FinanceDashboard/MixBag/ComplianceData";
 import HrMixBag from "../pages/Dashboard/HrDashboard/HrMixBag";
 import AttendanceRequests from "../pages/Dashboard/HrDashboard/Mixbag/AttendanceRequests";
@@ -492,9 +512,12 @@ import AssetsHome from "../pages/Assets/AssetsHome";
 import ManageAssetsHome from "../pages/Assets/ManageAssetsHome";
 import ViewClientInfo from "../pages/Dashboard/SalesDashboard/ViewClientInfo";
 import CoWorkingClients from "../pages/Dashboard/SalesDashboard/ViewClients/CoWorkingClients";
+import CoworkingClientHistory from "../pages/Dashboard/SalesDashboard/ViewClients/CoworkingClientHistory";
 import WorkationClients from "../pages/Dashboard/SalesDashboard/ViewClients/WorkationClients";
+import AlternateClients from "../pages/Dashboard/SalesDashboard/ViewClients/AlternateClients";
 import VirtualOfficeClients from "../pages/Dashboard/SalesDashboard/ViewClients/VirtualOfficeClients";
 import VirtualOfficeClientDetails from "../pages/Dashboard/SalesDashboard/ViewClients/VirtualOfficeClientDetails";
+import VirtualOfficeClientHistory from "../pages/Dashboard/SalesDashboard/ViewClients/VirtualOfficeClientHistory";
 import VirtualOfficeClientDesks from "../pages/Dashboard/SalesDashboard/ViewClients/VirtualOfficeClientDesks";
 import VirtualOfficeClientRevenue from "../pages/Dashboard/SalesDashboard/ViewClients/VirtualOfficeClientRevenue";
 import VirtualOfficeClientMembers from "../pages/Dashboard/SalesDashboard/ViewClients/VirtualOfficeClientMembers";
@@ -700,7 +723,552 @@ export const routes = createBrowserRouter([
                     path: `investor-dashboard/${path}`,
                     element: <InvestorDashboard />,
                   })),
+                  
+                  
+                  
+                  
+                  
+                  
+                  
+                  
+                  
+                  
+                  
+                  
                   {
+                    path: "finance-dashboard1",
+                    element: <FinanceLayout />,
+                    children: [
+{
+                    path: "biznest-3-years-snapshot",
+                    element: <FinanceDashboard1 />,
+                  },
+{
+                    path: "monthly-income-breakdown",
+                    element: <FinanceDashboard1 />,
+                  },
+{
+                    path: "inventory-vs-occupancy",
+                    element: <FinanceDashboard1 />,
+                  },
+{
+                    path: "active-unique-clients",
+                    element: <FinanceDashboard1 />,
+                  },
+{
+                    path: "real-estate-owned",
+                    element: <FinanceDashboard1 />,
+                  },
+
+                      {
+                        path: "",
+                        element: <FinanceDashboard1 />,
+                      },
+                      {
+                        path: "monthly-P&L",
+                        element: <MonthlyPnl />,
+                      },
+                      {
+                        path: "annual-average-P&L",
+                        element: <AnnualAveragePnl />,
+                      },
+                      {
+                        path: "overall-P&L",
+                        element: <OverallPnl />,
+                      },
+                      {
+                        path: "monthly-per-sq-ft-P&L",
+                        element: <MonthlyPerSqFtPnl />,
+                      },
+                      {
+                        path: "mix-bag",
+                        element: <MixBag />,
+                      },
+                      {
+                        path: "mix-bag/revenue",
+                        element: <TotalRevenueLayout />,
+                        children: [
+                          {
+                            path: "total-revenue",
+                            element: <TotalRevenue />,
+                          },
+                          {
+                            path: "co-working",
+                            element: <CoWorking clientSegment="coworking" />,
+                          },
+                          {
+                            path: "flexible-desk-clients",
+                            element: <CoWorking clientSegment="flexible-desk" />,
+                          },
+                          {
+                            path: "meetings",
+                            element: <MeetingRevenue revenueKind="meetings" />,
+                          },
+                          {
+                            path: "day-pass",
+                            element: <MeetingRevenue revenueKind="day-pass" />,
+                          },
+                          {
+                            path: "virtual-office",
+                            element: <VirtualOffice />,
+                          },
+                          {
+                            path: "workation",
+                            element: <Workations />,
+                          },
+                          {
+                            path: "alt-revenue",
+                            element: <AltRevenues />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "mix-bag/manage-meetings",
+                        element: <ManageMeetingsFinanceLayout />,
+                        children: [
+                          {
+                            path: "internal-meetings",
+                            element: <ManageMeetings financeView />,
+                          },
+                          {
+                            path: "external-clients",
+                            element: <ExternalMeetingClients financeView />,
+                          },
+                          {
+                            path: "day-pass",
+                            element: (
+                              <ExternalClients
+                                tableTitle="Day Pass"
+                                filterToDayPass={true}
+                                financeStatusMenu={true}
+                                financeView={true}
+                              />
+                            ),
+                          },
+                        ],
+                      },
+                      {
+                        path: "mix-bag/directors-company-KYC",
+                        element: <DirectorsCompany />,
+                      },
+                      {
+                        path: "mix-bag/compliance-documents",
+                        // element: <ComplianceDocuments />,
+                        element: <ComplianceData />,
+                      },
+                      {
+                        path: "mix-bag/compliance-documents/:name",
+                        element: <ComplianceData />,
+                      },
+                      {
+                        path: "mix-bag/landlord-agreements",
+                        element: <LandlordAgreements />,
+                      },
+                      {
+                        path: "mix-bag/landlord-agreements/:name",
+                        element: <LandlordAgreementData />,
+                      },
+                      {
+                        path: "mix-bag/client-agreements",
+                        element: <ClientAgreements />,
+                      },
+                      {
+                        path: "mix-bag/client-agreements/:name",
+                        element: <ClientAgreementData />,
+                      },
+                      {
+                        path: "directors-company-KYC",
+                        element: <DirectorsCompany />,
+                      },
+                      {
+                        path: "mix-bag/directors-company-KYC/:name",
+                        element: <DirectorData />,
+                      },
+                      {
+                        path: "directors-company-KYC/:name",
+                        element: <DirectorData />,
+                      },
+                      {
+                        path: "mix-bag/department-wise-budget",
+                        element: <DeptWiseBudget />,
+                      },
+                      {
+                        path: "mix-bag/department-wise-budget/:department",
+                        element: <DeptWiseBudgetDetails />,
+                      },
+                      {
+                        path: "finance/dept-wise-budget",
+                        element: (
+                          <Navigate
+                            to="/app/dashboard/finance-dashboard1/mix-bag/department-wise-budget"
+                            replace
+                          />
+                        ),
+                      },
+                      {
+                        path: "mix-bag/collection-payments",
+                        element: <CollectionPaymentsFinanceLayout />,
+                        children: [
+                          {
+                            path: "collection",
+                            element: <Collections />,
+                          },
+                          {
+                            path: "collection/paid",
+                            element: <CollectionsLayout />,
+                          },
+                          {
+                            path: "statutory-payments",
+                            element: <StatutoryPayments />,
+                          },
+                          {
+                            path: "landlord-payments",
+                            element: <LandlordPayments />,
+                          },
+                          {
+                            path: "landlord-payments-unit",
+                            element: <LandlordPaymentLocation />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "cashflow",
+                        element: <Cashflow />,
+                        children: [
+                          {
+                            path: "projections",
+                            element: <Projections />,
+                          },
+                          {
+                            path: "historical-P&L",
+                            element: <HistoricalPnl />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "data",
+                        element: <FinanceData />,
+                        children: [
+                          {
+                            path: "vendor",
+                            element: <VendorTable />,
+                          },
+                          {
+                            path: "vendor/vendor-onboard",
+                            element: <Vendor />,
+                          },
+                          {
+                            path: "vendor/:id",
+                            element: <ViewVendor />,
+                          },
+                          {
+                            path: "asset-list",
+                            element: <DepartmentAssetCommon />,
+                          },
+                          {
+                            path: "monthly-budget-report",
+                            element: <MonthlyBudgetCommon />,
+                          },
+                          {
+                            path: "monthly-invoice-reports",
+                            element: <MonthlyInvoiceCommon />,
+                          },
+                          {
+                            path: "finance-monthly-invoices",
+                            element: <FinanceMonthlyInvoices />,
+                          },
+                          {
+                            path: "finance-monthly-vouchers",
+                            element: <FinanceMonthlyVouchers />,
+                          },
+                          {
+                            path: "finance-monthly-vouchers/:id",
+                            element: <FinanceViewVoucher />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "settings",
+                        element: <FinanceSettings />,
+                        children: [
+                          {
+                            path: "bulk-upload",
+                            element: <DepartmentWiseBulkUpload />,
+                          },
+                          {
+                            path: "sops",
+                            element: <SopUpload />,
+                          },
+                          {
+                            path: "policies",
+                            element: <PolicyUpload />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "monthly-profit-loss",
+                        element: <MonthlyProfitLoss />,
+                      },
+                      {
+                        path: "monthly-profit-loss/income-details",
+                        element: <IncomeDetails />,
+                      },
+                      {
+                        path: "annual-average-profit-loss",
+                        element: <AverageProfitLoss />,
+                      },
+                      {
+                        path: "annual-average-profit-loss/income-details",
+                        element: <IncomeDetails />,
+                      },
+                      {
+                        path: "overall-profit-loss",
+                        element: <OverallProfitLoss />,
+                      },
+                      {
+                        path: "overall-profit-loss/income-details",
+                        element: <IncomeDetails />,
+                      },
+
+                      {
+                        path: "sqft-wise-data",
+                        element: <SqWiseData />,
+                      },
+                      {
+                        path: "sqft-wise-data/income-details",
+                        element: <IncomeDetails />,
+                      },
+                      {
+                        path: "billing",
+                        element: <BillingsLayout />,
+                        children: [
+                          {
+                            path: "client-invoicing",
+                            // element: <InvoiceCreation />,
+                             element: <ClientInvoicingLayout />,
+                            children: [
+                              {
+                                path: "co-working-revenue-invoicing",
+                                // element: <CoWorking showChart={false} />,
+                                 element: (
+                                  <CoWorking
+                                    showChart={false}
+                                    showInvoiceProjections
+                                    clientSegment="coworking"
+                                  />
+                                ),
+                    
+                              },
+                              {
+                                path: "flexible-desk-revenue-invoicing",
+                                element: (
+                                  <CoWorking
+                                    showChart={false}
+                                    showInvoiceProjections
+                                    clientSegment="flexible-desk"
+                                  />
+                                ),
+                              },
+                              {
+                                path: "meeting-revenue-invoicing",
+                                element: <MeetingRevenue showChart={false} revenueKind="meetings" />,
+                              },
+                              {
+                                path: "day-pass-revenue-invoicing",
+                                element: <MeetingRevenue showChart={false} revenueKind="day-pass" />,
+                              },
+                              {
+                                path: "virtual-office-revenue-invoicing",
+                               // element: <VirtualOffice showChart={false} />,
+                                 element: (
+                                  <VirtualOffice
+                                    showChart={false}
+                                    showInvoiceProjections
+                                  />
+                                ),
+                         
+                              },
+                              {
+                                path: "workation-revenue-invoicing",
+                                element: (
+                                  <Workations
+                                    showChart={false}
+                                    showInvoiceProjections
+                                  />
+                                ),
+                          
+                              },
+                              {
+                                path: "alternate-revenue-invoicing",
+                                element: <AltRevenues showChart={false} />,
+                              },
+                            ],
+                          },
+                          {
+                            path: "voucher-request",
+                            element: <VoucherRequest />,
+                            children: [
+                              {
+                                path: "department-invoice-voucher",
+                                element: <DepartmentInvoice />,
+                              },
+                              {
+                                path: "pending-approvals-voucher",
+                                element: <PendingApprovals />,
+                              },
+                              {
+                                path: "reject-voucher",
+                                element: <RejectedVoucher />,
+                              },
+                              {
+                                path: "voucher-history",
+                                element: <VoucherCreation />,
+                              },
+                              {
+                                path: "pending-approvals-voucher/review-request",
+                                element: <ReviewRequest />,
+                              },
+                            ],
+                          },
+                          {
+                            path: "budget-request",
+                            element: <BudgetRequest />,
+                            children: [
+                              {
+                                path: "department-invoice-budget",
+                                element: <DepartmentInvoiceBudget />,
+                              },
+                              {
+                                path: "pending-approvals-budget",
+                                element: <PendingApprovalsBudget />,
+                              },
+                              {
+                                path: "budget-history",
+                                element: <BudgetHistory />,
+                              },
+                              {
+                                path: "manage-budgets",
+                                element: <ManageBudgets />,
+                              },
+                              {
+                                path: "pending-approvals-budget/review-request",
+                                element: <ReviewRequest />,
+                              },
+                              {
+                                path: "voucher-history-budget",
+                                element: (
+                                  <Navigate to="../budget-history" replace />
+                                ),
+                              },
+                            ],
+                          },
+                          // Legacy billing routes (temporary redirects)
+                          {
+                            path: "client-invoice",
+                            element: (
+                              <Navigate to="../client-invoicing" replace />
+                            ),
+                          },
+                          {
+                            path: "department-invoice",
+                            element: (
+                              <Navigate
+                                to="../voucher-request/department-invoice-voucher"
+                                replace
+                              />
+                            ),
+                          },
+                          {
+                            path: "voucher-history",
+                            element: (
+                              <Navigate
+                                to="../voucher-request/voucher-history"
+                                replace
+                              />
+                            ),
+                          },
+                          {
+                            path: "pending-approvals",
+                            element: (
+                              <Navigate
+                                to="../voucher-request/pending-approvals-voucher"
+                                replace
+                              />
+                            ),
+                          },
+                          {
+                            path: "pending-approvals/review-request",
+                            element: (
+                              <Navigate
+                                to="../voucher-request/pending-approvals-voucher/review-request"
+                                replace
+                              />
+                            ),
+                          },
+                        ],
+                      },
+                      {
+                        path: "finance",
+                        element: <FinanceBudgetLayout />,
+                        children: [
+                          {
+                            path: "budget",
+                            element: <BudgetPage />,
+                          },
+                          {
+                            path: "budget-history",
+                            element: <DepartmentBudgetHistory />,
+                          },
+                          {
+                            path: "voucher",
+                            element: <Reimbursement />,
+                          },
+                          {
+                            path: "reject-voucher",
+                            element: <DepartmentRejectedVoucher />,
+                          },
+                          {
+                            path: "voucher-history",
+                            element: <DepartmentVoucherHistory />,
+                          },
+
+                          // {
+                          //   path: "dept-wise-budget",
+                          //   element: <DeptWiseBudget />,
+                          // },
+                          // {
+                          //   path: "dept-wise-budget/:department",
+                          //   element: <DeptWiseBudgetDetails />,
+                          // },
+                          {
+                            path: "payment-schedule",
+                            element: <PaymentScheduleCommon />,
+                          },
+                          // {
+                          //   path: "collections",
+                          //   element: <Collections />,
+                          // },
+                          // {
+                          //   path: "collections/paid",
+                          //   element: <CollectionsLayout />,
+                          // },
+                          // {
+                          //   path: "statutory-payments",
+                          //   element: <StatutoryPayments />,
+                          // },
+                          // {
+                          //   path: "landlord-payments",
+                          //   element: <LandlordPayments />,
+                          // },
+                          // {
+                          //   path: "landlord-payments-unit",
+                          //   element: <LandlordPaymentLocation />,
+                          // },
+                        ],
+                      },
+                    ],
+                  },
+{
                     path: "finance-dashboard",
                     element: <FinanceLayout />,
                     children: [
@@ -738,11 +1306,19 @@ export const routes = createBrowserRouter([
                           },
                           {
                             path: "co-working",
-                            element: <CoWorking />,
+                            element: <CoWorking clientSegment="coworking" />,
+                          },
+                          {
+                            path: "flexible-desk-clients",
+                            element: <CoWorking clientSegment="flexible-desk" />,
                           },
                           {
                             path: "meetings",
-                            element: <MeetingRevenue />,
+                            element: <MeetingRevenue revenueKind="meetings" />,
+                          },
+                          {
+                            path: "day-pass",
+                            element: <MeetingRevenue revenueKind="day-pass" />,
                           },
                           {
                             path: "virtual-office",
@@ -990,13 +1566,28 @@ export const routes = createBrowserRouter([
                                   <CoWorking
                                     showChart={false}
                                     showInvoiceProjections
+                                    clientSegment="coworking"
                                   />
                                 ),
                     
                               },
                               {
+                                path: "flexible-desk-revenue-invoicing",
+                                element: (
+                                  <CoWorking
+                                    showChart={false}
+                                    showInvoiceProjections
+                                    clientSegment="flexible-desk"
+                                  />
+                                ),
+                              },
+                              {
                                 path: "meeting-revenue-invoicing",
-                                element: <MeetingRevenue showChart={false} />,
+                                element: <MeetingRevenue showChart={false} revenueKind="meetings" />,
+                              },
+                              {
+                                path: "day-pass-revenue-invoicing",
+                                element: <MeetingRevenue showChart={false} revenueKind="day-pass" />,
                               },
                               {
                                 path: "virtual-office-revenue-invoicing",
@@ -1066,6 +1657,10 @@ export const routes = createBrowserRouter([
                               {
                                 path: "budget-history",
                                 element: <BudgetHistory />,
+                              },
+                              {
+                                path: "manage-budgets",
+                                element: <ManageBudgets />,
                               },
                               {
                                 path: "pending-approvals-budget/review-request",
@@ -1696,12 +2291,24 @@ export const routes = createBrowserRouter([
                         element: <YearwiseEnergyBilling building="st" />,
                       },
                       {
+                        path: "mix-bag/st-overall-energy-consumption-billing",
+                        element: (
+                          <YearwiseEnergyBilling building="st" overall />
+                        ),
+                      },
+                      {
                         path: "mix-bag/dtc-energy-monthly-reading",
                         element: <MaintainanceDtcEnergyReadingMonthly />,
                       },
                       {
                         path: "mix-bag/dtc-energy-monthly-reading/:unitNo",
                         element: <YearwiseEnergyBilling building="dtc" />,
+                      },
+                      {
+                        path: "mix-bag/dtc-overall-energy-consumption-billing",
+                        element: (
+                          <YearwiseEnergyBilling building="dtc" overall />
+                        ),
                       },
                       {
                         path: "team-members-schedule",
@@ -2082,12 +2689,1837 @@ export const routes = createBrowserRouter([
                     ],
                   },
                   {
+                    path: "sales-dashboard1",
+                    element: <SalesDashboardLayout />,
+                    children: [
+                      {
+                        path: "",
+                        element: <SalesDashboard1 />,
+                      },
+                      {
+                        path: "annual-revenue-target",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_ANNUAL_REVENUE_TARGET_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="annualRevenueTarget" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "revenue-booked",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_REVENUE_BOOKED_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="revenueBooked" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "revenue-due",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_REVENUE_DUE_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="revenueDue" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "average-price",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_AVERAGE_PRICE_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="averagePrice" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "average-unique-clients",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_AVERAGE_UNIQUE_CLIENTS_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="averageUniqueClients" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "total-inventory",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_TOTAL_INVENTORY_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="totalInventory" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "occupied-inventory",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_OCCUPIED_INVENTORY_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="occupiedInventory" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "per-sq-ft",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_PER_SQ_FT_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="perSqFt" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "occupied-desks",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_OCCUPIED_DESKS_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="occupiedDesks" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "current-free-desks",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_CURRENT_FREE_DESKS_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="currentFreeDesks" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "leads-this-year",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_LEADS_THIS_YEAR_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="leadsThisYear" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "average-shortfall-surplus",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_AVERAGE_SHORTFALL_SURPLUS_CARD.value,
+                            ]}
+                          >
+                            <SalesDashboard1 cardView="averageShortfallSurplus" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "monthly-income-breakdown",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+                              PERMISSIONS.SALES1_MONTHLY_INCOME_BREAKDOWN_GRAPH.value,
+                            ]}
+                          >
+                            <SalesDashboard1 graphOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                    ],
+                  },
+                  {
                     path: "sales-dashboard",
                     element: <SalesDashboardLayout />,
                     children: [
                       {
                         path: "",
                         element: <SalesDashboard />,
+                      },
+                      {
+                        path: "virtual-office",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/client-onboarding",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_ADD_CLIENT_CARD
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeForm />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/revenues",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_REVENUES_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <VirtualOffice graphOnly dashboardProjectionMode />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/client-details",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_CLIENT_DETAILS_CARD
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeClients />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/mix-bag",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_MIX_BAG_CARD
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard emptyView />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/data",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_DATA_CARD.value,
+                            ]}
+                          >
+                            <VendorTable />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/data/vendor-onboard",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_DATA_CARD.value,
+                            ]}
+                          >
+                            <Vendor />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/data/:id",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_DATA_CARD.value,
+                            ]}
+                          >
+                            <ViewVendor />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/client/:clientId",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_CLIENT_DETAILS_CARD
+                                .value,
+                            ]}
+                          >
+                            <ViewClientLayout />
+                          </SidebarDropdown>
+                        ),
+                        children: [
+                          {
+                            path: "client-details",
+                            element: <VirtualOfficeClientDetails />,
+                          },
+                          {
+                            path: "desks",
+                            element: <VirtualOfficeClientDesks />,
+                          },
+                          {
+                            path: "revenue",
+                            element: <VirtualOfficeClientRevenue />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "virtual-office/india-wise-occupancy",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_INDIA_WISE_OCCUPANCY
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard occupancyView="india" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/sector-wise-occupancy",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_SECTOR_WISE_OCCUPANCY
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard occupancyView="sector" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/sourcing-channels",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_SOURCING_CHANNELS
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard channelView="sourcing" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/direct-vs-paid",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_DIRECT_VS_PAID
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard channelView="directPaid" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/unique-client-count",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_UNIQUE_CLIENT_COUNT_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard uniqueClientsOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "virtual-office/pipeline-renewal",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_VIRTUAL_OFFICE_PIPELINE_RENEWAL_TABLE
+                                .value,
+                            ]}
+                          >
+                            <VirtualOfficeDashboard pipelineRenewalOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <CoWorkingDashboard />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/client-onboarding",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <ClientOnboarding />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/client-details",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <CoWorkingClients />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/client/:clientName",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <ViewClientLayout />
+                          </SidebarDropdown>
+                        ),
+                        children: [
+                          {
+                            path: "client-details",
+                            element: <ClientDetails />,
+                          },
+                          {
+                            path: "desks",
+                            element: <Desks />,
+                          },
+                          {
+                            path: "revenue",
+                            element: <ClientRevenue />,
+                          },
+                          {
+                            path: "members",
+                            element: <ClientMembers />,
+                          },
+                          {
+                            path: "members/view-member/:id",
+                            element: <MemberDetails />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "co-working/mix-bag",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <></>
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/data",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <VendorTable />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/data/vendor-onboard",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <Vendor />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/data/:id",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                            ]}
+                          >
+                            <ViewVendor />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/revenues",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING_REVENUES_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard revenueOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/unique-client-count",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_COWORKING_UNIQUE_CLIENT_COUNT_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard uniqueClientsOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/sector-wise-occupancy",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_COWORKING_SECTOR_WISE_OCCUPANCY_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard occupancyView="sector" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/desk-wise-occupancy",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_COWORKING_DESK_WISE_OCCUPANCY_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard occupancyView="desk" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/active-vs-inactive-client",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_COWORKING_ACTIVE_VS_INACTIVE_CLIENT_CHART
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard businessView="activeStatus" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/client-type",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_COWORKING_CLIENT_TYPE_CHART
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard businessView="clientType" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "co-working/pipeline-renewal",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_COWORKING_PIPELINE_RENEWAL_TABLE
+                                .value,
+                            ]}
+                          >
+                            <CoWorkingDashboard pipelineRenewalOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                            ]}
+                          >
+                            <DayPassDashboard />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/annual-revenue-target",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_ANNUAL_REVENUE_TARGET_CARD
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard cardView="annualRevenueTarget" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/revenues-booked",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_REVENUES_BOOKED_CARD
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard cardView="revenuesBooked" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/revenue-due",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_REVENUE_DUE_CARD
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard cardView="revenueDue" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/average-day-pass-price",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_AVERAGE_PRICE_CARD
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard cardView="averagePrice" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      ...[
+                        {
+                          path: "active-unique-client",
+                          cardView: "activeUniqueClient",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_DAY_PASS_ACTIVE_UNIQUE_CLIENT_CARD
+                              .value,
+                        },
+                        {
+                          path: "overall-bookings",
+                          cardView: "overallBookings",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_DAY_PASS_OVERALL_BOOKINGS_CARD
+                              .value,
+                        },
+                        {
+                          path: "day-pass-bookings",
+                          cardView: "dayPassBookings",
+                          permission:
+                            PERMISSIONS.SALES_VERTICAL_DAY_PASS_MTD_BOOKINGS_CARD
+                              .value,
+                        },
+                        {
+                          path: "average-monthly-surplus",
+                          cardView: "averageMonthlySurplus",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_DAY_PASS_AVERAGE_MONTHLY_SURPLUS_CARD
+                              .value,
+                        },
+                      ].map(({ path, cardView, permission }) => ({
+                        path: `day-pass/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              permission,
+                            ]}
+                          >
+                            <DayPassDashboard cardView={cardView} />
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      {
+                        path: "day-pass/revenues",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_REVENUES_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRevenue
+                              graphOnly
+                              dashboardView
+                              dashboardTitle="DAY PASS REVENUES"
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/unique-client-count",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_UNIQUE_CLIENT_COUNT_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard uniqueClientsOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/booking-breakdown",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_BOOKING_BREAKDOWN_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard dayPassChartView="booking" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/paid-vs-unpaid-clients",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_PAID_VS_UNPAID_CLIENTS_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard dayPassChartView="paymentStatus" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/client-details-today",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_DAY_PASS_CLIENT_DETAILS_TODAY_TABLE
+                                .value,
+                            ]}
+                          >
+                            <DayPassDashboard clientDetailsTodayOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/add-client",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_ADD_CLIENT_MENU.value,
+                            ]}
+                          >
+                            <AddClient />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/manage-day-pass",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MANAGE_DAY_PASS_MENU.value,
+                            ]}
+                          >
+                            <Navigate
+                              to="/app/dashboard/sales-dashboard/day-pass/manage-day-pass/external-clients"
+                              replace
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/manage-day-pass/external-clients",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MANAGE_DAY_PASS_MENU.value,
+                            ]}
+                          >
+                            <ExternalClients
+                              tableTitle="Day Pass External Clients"
+                              filterToDayPass={true}
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/manage-day-pass/external-clients/visitor-history/:visitorId",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MANAGE_DAY_PASS_MENU.value,
+                            ]}
+                          >
+                            <VisitorHistory />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/mix-bag",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MIX_BAG_MENU.value,
+                            ]}
+                          >
+                            <VisitorMixBag
+                              basePath="/app/dashboard/sales-dashboard/day-pass/mix-bag"
+                              ignoreCardPermissions
+                              financeCardStyle
+                              closeRoute="/app/dashboard/sales-dashboard/day-pass"
+                              allowedCardTypes={["dayPass", "convert"]}
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/mix-bag/repeat-day-pass",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MIX_BAG_MENU.value,
+                            ]}
+                          >
+                            <Navigate
+                              to="/app/dashboard/sales-dashboard/day-pass/mix-bag/repeat-day-pass/repeat-external-companies"
+                              replace
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/mix-bag/repeat-day-pass/*",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MIX_BAG_MENU.value,
+                            ]}
+                          >
+                            <RepeatExternalCompaanies
+                              returnRoute="/app/dashboard/sales-dashboard/day-pass/manage-day-pass/external-clients"
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/mix-bag/visitors-to-client",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MIX_BAG_MENU.value,
+                            ]}
+                          >
+                            <Navigate
+                              to="/app/dashboard/sales-dashboard/day-pass/mix-bag/visitors-to-client/convert-internal-visitors"
+                              replace
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/mix-bag/visitors-to-client/*",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_MIX_BAG_MENU.value,
+                            ]}
+                          >
+                            <ConvertInternalVisitors
+                              returnRoute="/app/dashboard/sales-dashboard/day-pass/manage-day-pass/external-clients"
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "day-pass/reports",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+                              PERMISSIONS.SALES_VERTICAL_DAY_PASS_REPORTS_MENU.value,
+                            ]}
+                          >
+                            <VisitorReports dayPassOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/revenues",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_REVENUES_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRevenue graphOnly dashboardView />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/unique-client-count",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_UNIQUE_CLIENT_COUNT_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard uniqueClientsOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/monthly-clients",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_INTERNAL_COMMITMENT_UTILIZATION_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard meetingChartView="internalCommitmentUtilization" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/internal-external-bookings",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_INTERNAL_EXTERNAL_BOOKINGS_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard meetingChartView="internalExternalBookings" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/booked-hours-cancelled",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_BOOKED_HOURS_CANCELLED_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard meetingChartView="bookedHoursCancelled" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/meeting-duration-breakdown",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_MEETING_DURATION_BREAKDOWN_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard meetingChartView="meetingDurationBreakdown" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/external-guests",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_EXTERNAL_GUESTS_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard operationalChartView="externalGuests" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/average-occupancy",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_AVERAGE_OCCUPANCY_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard operationalChartView="averageOccupancy" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/availability-status",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_AVAILABILITY_STATUS_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard operationalChartView="availabilityStatus" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/busy-time-week",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_BUSY_TIME_WEEK_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard operationalChartView="busyTimeWeek" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/ongoing-upcoming-meetings",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_ONGOING_UPCOMING_TABLE
+                                .value,
+                            ]}
+                          >
+                            <MeetingRoomDashboard meetingsTableOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/book-meeting",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM_BOOK_CARD
+                                .value,
+                            ]}
+                          >
+                            <BookMeetings
+                              bookingBasePath="/app/dashboard/sales-dashboard/meeting-room/book-meeting"
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/book-meeting/schedule-meeting",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM_BOOK_CARD
+                                .value,
+                            ]}
+                          >
+                            <MeetingFormLayout
+                              calendarRoute="/app/dashboard/sales-dashboard/meeting-room/calendar"
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/manage-bookings",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_MANAGE_BOOKINGS_CARD
+                                .value,
+                            ]}
+                          >
+                            <ManageMeetingsLayout
+                              basePath="/app/dashboard/sales-dashboard/meeting-room/manage-bookings"
+                              ignoreTabPermissions
+                            />
+                          </SidebarDropdown>
+                        ),
+                        children: [
+                          {
+                            path: "internal-meetings",
+                            element: <ManageMeetings />,
+                          },
+                          {
+                            path: "external-clients",
+                            element: <ExternalMeetingClients />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "meeting-room/calendar",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_CALENDAR_CARD.value,
+                            ]}
+                          >
+                            <MeetingCalendar />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/mix-bag",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_MIX_BAG_CARD.value,
+                            ]}
+                          >
+                            <VisitorMixBag
+                              basePath="/app/dashboard/sales-dashboard/meeting-room/mix-bag"
+                              ignoreCardPermissions
+                              financeCardStyle
+                              hideAllCards
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/data/*",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM_DATA_CARD
+                                .value,
+                            ]}
+                          >
+                            <Reviews
+                              basePath="/app/dashboard/sales-dashboard/meeting-room/data"
+                              ignoreTabPermissions
+                            />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/reports",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_MEETING_ROOM_REPORTS_CARD.value,
+                            ]}
+                          >
+                            <MeetingReports />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "meeting-room/setting",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+                            ]}
+                          >
+                            <MeetingSettings />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "workation",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                            ]}
+                          >
+                            <WorkationDashboard />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      ...[
+                        {
+                          path: "mix-bag",
+                          permission:
+                            PERMISSIONS.SALES_VERTICAL_WORKATION_MIX_BAG_CARD
+                              .value,
+                        },
+                        {
+                          path: "onboard-new-customers",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_ONBOARD_CUSTOMERS_CARD
+                              .value,
+                        },
+                        {
+                          path: "overall-summary",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_OVERALL_SUMMARY_CARD
+                              .value,
+                        },
+                        {
+                          path: "data",
+                          permission:
+                            PERMISSIONS.SALES_VERTICAL_WORKATION_DATA_CARD
+                              .value,
+                        },
+                      ].map(({ path, permission }) => ({
+                        path: `workation/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                              permission,
+                            ]}
+                          >
+                            {null}
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      ...[
+                        {
+                          path: "annual-revenue-target",
+                          cardView: "annualRevenueTarget",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_ANNUAL_REVENUE_TARGET_CARD
+                              .value,
+                        },
+                        {
+                          path: "revenue-booked",
+                          cardView: "revenueBooked",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_REVENUE_BOOKED_CARD
+                              .value,
+                        },
+                        {
+                          path: "revenue-due",
+                          cardView: "revenueDue",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_REVENUE_DUE_CARD.value,
+                        },
+                        {
+                          path: "average-price",
+                          cardView: "averagePrice",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_AVERAGE_PRICE_CARD.value,
+                        },
+                        {
+                          path: "active-unique-customers",
+                          cardView: "activeUniqueCustomers",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_ACTIVE_UNIQUE_CUSTOMERS_CARD
+                              .value,
+                        },
+                        {
+                          path: "repeat-client",
+                          cardView: "repeatClients",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_REPEAT_CLIENT_CARD
+                              .value,
+                        },
+                        {
+                          path: "dead-unique-clients",
+                          cardView: "deadUniqueClients",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_DEAD_UNIQUE_CLIENTS_CARD
+                              .value,
+                        },
+                        {
+                          path: "average-shortfall-surplus",
+                          cardView: "averageShortfallSurplus",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_AVERAGE_SHORTFALL_SURPLUS_CARD
+                              .value,
+                        },
+                      ].map(({ path, cardView, permission }) => ({
+                        path: `workation/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                              permission,
+                            ]}
+                          >
+                            <WorkationDashboard cardView={cardView} />
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      {
+                        path: "workation/revenues",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_WORKATION_REVENUES_GRAPH.value,
+                            ]}
+                          >
+                            <WorkationDashboard revenueOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "workation/unique-client-count",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_WORKATION_UNIQUE_CLIENT_COUNT_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <WorkationDashboard uniqueClientsOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      ...[
+                        {
+                          path: "payment-status",
+                          chartView: "paymentStatus",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_PAYMENT_STATUS_GRAPH
+                              .value,
+                        },
+                        {
+                          path: "new-vs-repeat-clients",
+                          chartView: "newRepeat",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_NEW_VS_REPEAT_CLIENTS_GRAPH
+                              .value,
+                        },
+                        {
+                          path: "sector-wise-clients",
+                          chartView: "sector",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_SECTOR_WISE_CLIENTS_GRAPH
+                              .value,
+                        },
+                        {
+                          path: "booking-source",
+                          chartView: "bookingSource",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_WORKATION_BOOKING_SOURCE_GRAPH
+                              .value,
+                        },
+                      ].map(({ path, chartView, permission }) => ({
+                        path: `workation/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                              permission,
+                            ]}
+                          >
+                            <WorkationDashboard
+                              operationalChartView={chartView}
+                            />
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      {
+                        path: "workation/unpaid-invoices",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_WORKATION_UNPAID_INVOICES_TABLE
+                                .value,
+                            ]}
+                          >
+                            <WorkationDashboard unpaidInvoicesOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "alternate-channel",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                            ]}
+                          >
+                            <AlternateChannelDashboard />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      ...[
+                        {
+                          path: "onboard-new-customers",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_ONBOARD_CUSTOMERS_CARD
+                              .value,
+                        },
+                        {
+                          path: "overall-summary",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_OVERALL_SUMMARY_CARD
+                              .value,
+                        },
+                        {
+                          path: "mix-bag",
+                          permission:
+                            PERMISSIONS.SALES_VERTICAL_ALTERNATE_MIX_BAG_CARD
+                              .value,
+                        },
+                        {
+                          path: "data",
+                          permission:
+                            PERMISSIONS.SALES_VERTICAL_ALTERNATE_DATA_CARD
+                              .value,
+                        },
+                      ].map(({ path, permission }) => ({
+                        path: `alternate-channel/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                              permission,
+                            ]}
+                          >
+                            {null}
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      ...[
+                        {
+                          path: "annual-revenue-target",
+                          cardView: "annualRevenueTarget",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_ANNUAL_REVENUE_TARGET_CARD
+                              .value,
+                        },
+                        {
+                          path: "revenue-booked",
+                          cardView: "revenueBooked",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_REVENUE_BOOKED_CARD
+                              .value,
+                        },
+                        {
+                          path: "revenue-due",
+                          cardView: "revenueDue",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_REVENUE_DUE_CARD.value,
+                        },
+                        {
+                          path: "average-price",
+                          cardView: "averagePrice",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_AVERAGE_PRICE_CARD
+                              .value,
+                        },
+                        {
+                          path: "active-unique-customers",
+                          cardView: "activeUniqueCustomers",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_ACTIVE_UNIQUE_CUSTOMERS_CARD
+                              .value,
+                        },
+                        {
+                          path: "repeat-client",
+                          cardView: "repeatClients",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_REPEAT_CLIENT_CARD
+                              .value,
+                        },
+                        {
+                          path: "dead-unique-clients",
+                          cardView: "deadUniqueClients",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_DEAD_UNIQUE_CLIENTS_CARD
+                              .value,
+                        },
+                        {
+                          path: "average-shortfall-surplus",
+                          cardView: "averageShortfallSurplus",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_AVERAGE_SHORTFALL_SURPLUS_CARD
+                              .value,
+                        },
+                      ].map(({ path, cardView, permission }) => ({
+                        path: `alternate-channel/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                              permission,
+                            ]}
+                          >
+                            <AlternateChannelDashboard cardView={cardView} />
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      {
+                        path: "alternate-channel/revenues",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_REVENUES_GRAPH.value,
+                            ]}
+                          >
+                            <AlternateChannelDashboard revenueOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "alternate-channel/unique-client-count",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_UNIQUE_CLIENT_COUNT_GRAPH
+                                .value,
+                            ]}
+                          >
+                            <AlternateChannelDashboard uniqueClientsOnly />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      ...[
+                        {
+                          path: "new-vs-repeat-clients",
+                          chartView: "newRepeat",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_NEW_VS_REPEAT_CLIENTS_GRAPH
+                              .value,
+                        },
+                        {
+                          path: "sector-wise-clients",
+                          chartView: "sector",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_SECTOR_WISE_CLIENTS_GRAPH
+                              .value,
+                        },
+                        {
+                          path: "payment-status",
+                          chartView: "paymentStatus",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_PAYMENT_STATUS_GRAPH
+                              .value,
+                        },
+                        {
+                          path: "booking-source",
+                          chartView: "bookingSource",
+                          permission:
+                            PERMISSIONS
+                              .SALES_VERTICAL_ALTERNATE_BOOKING_SOURCE_GRAPH.value,
+                        },
+                      ].map(({ path, chartView, permission }) => ({
+                        path: `alternate-channel/${path}`,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                              permission,
+                            ]}
+                          >
+                            <AlternateChannelDashboard
+                              operationalChartView={chartView}
+                            />
+                          </SidebarDropdown>
+                        ),
+                      })),
+                      {
+                        path: "alternate-channel/unpaid-invoices",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+                              PERMISSIONS
+                                .SALES_VERTICAL_ALTERNATE_UNPAID_INVOICES_TABLE
+                                .value,
+                            ]}
+                          >
+                            <AlternateChannelDashboard unpaidInvoicesOnly />
+                          </SidebarDropdown>
+                        ),
                       },
                       {
                         path: "turnover",
@@ -2139,6 +4571,18 @@ export const routes = createBrowserRouter([
                       {
                         path: "mix-bag",
                         element: <SalesMixBag />,
+                      },
+                      {
+                        path: "mix-bag/enquiries",
+                        element: (
+                          <SidebarDropdown permissions={[PERMISSIONS.SALES_PARTNERS_MIX_BAG.value]}>
+                            <SalesPartners />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "mix-bag/partners",
+                        element: <Navigate to="/app/dashboard/sales-dashboard/mix-bag/enquiries" replace />,
                       },
                       {
                         path: "mix-bag/inventory",
@@ -2196,11 +4640,19 @@ export const routes = createBrowserRouter([
                           },
                           {
                             path: "co-working",
-                            element: <CoWorking />,
+                            element: <CoWorking clientSegment="coworking" />,
+                          },
+                          {
+                            path: "flexible-desk-clients",
+                            element: <CoWorking clientSegment="flexible-desk" />,
                           },
                           {
                             path: "meetings",
-                            element: <MeetingRevenue />,
+                            element: <MeetingRevenue revenueKind="meetings" />,
+                          },
+                          {
+                            path: "day-pass",
+                            element: <MeetingRevenue revenueKind="day-pass" />,
                           },
                           {
                             path: "virtual-office",
@@ -2226,11 +4678,19 @@ export const routes = createBrowserRouter([
                           },
                           {
                             path: "co-working",
-                            element: <CoWorking />,
+                            element: <CoWorking clientSegment="coworking" />,
+                          },
+                          {
+                            path: "flexible-desk-clients",
+                            element: <CoWorking clientSegment="flexible-desk" />,
                           },
                           {
                             path: "meetings",
-                            element: <MeetingRevenue />,
+                            element: <MeetingRevenue revenueKind="meetings" />,
+                          },
+                          {
+                            path: "day-pass",
+                            element: <MeetingRevenue revenueKind="day-pass" />,
                           },
                           {
                             path: "virtual-office",
@@ -2259,12 +4719,122 @@ export const routes = createBrowserRouter([
                         element: <CoWorkingClients />,
                       },
                       {
+                        path: "mix-bag/clients/flexible-desk",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_FLEXIBLE_DESK_CLIENTS.value,
+                            ]}
+                          >
+                            <CoWorkingClients clientSegment="flexible-desk" />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "mix-bag/clients/co-working/coworking-client-history/:clientId",
+                        element: <CoworkingClientHistory />,
+                      },
+                      {
+                        path: "mix-bag/clients/co-working/coworking-client-history",
+                        element: (
+                          <Navigate
+                            to="/app/dashboard/sales-dashboard/mix-bag/clients/co-working"
+                            replace
+                          />
+                        ),
+                      },
+                      {
                         path: "mix-bag/clients/workation",
-                        element: <WorkationClients />,
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_WORKATION_CLIENTS.value,
+                            ]}
+                          >
+                            <WorkationClients />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "mix-bag/clients/alternate",
+                        element: (
+                          <SidebarDropdown
+                            permissions={[
+                              PERMISSIONS.SALES_ALTERNATE_CLIENTS.value,
+                            ]}
+                          >
+                            <AlternateClients />
+                          </SidebarDropdown>
+                        ),
+                      },
+                      {
+                        path: "mix-bag/clients/day-pass",
+                        element: <ExternalClientCompanies />,
+                      },
+                      {
+                        path: "mix-bag/clients/external-meeting",
+                        element: <ExternalClientCompanies />,
+                      },
+                      {
+                        path: "mix-bag/clients/external-meeting/:clientName",
+                        element: <ExternalClientLayout />,
+                        children: [
+                          {
+                            path: "client-details",
+                            element: <VisitorDetails />,
+                          },
+                          {
+                            path: "meetings",
+                            element: <ExternalCompanyMeetings />,
+                          },
+                          {
+                            path: "revenue",
+                            element: <ExternalClientRevenue />,
+                          },
+                          {
+                            path: "members",
+                            element: <ExternalClientMembers />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "mix-bag/clients/day-pass/:clientName",
+                        element: <ExternalClientLayout />,
+                        children: [
+                          {
+                            path: "client-details",
+                            element: <VisitorDetails />,
+                          },
+                          {
+                            path: "meetings",
+                            element: <ExternalCompanyMeetings />,
+                          },
+                          {
+                            path: "revenue",
+                            element: <OpenDeskRevenue />,
+                          },
+                          {
+                            path: "members",
+                            element: <ExternalClientMembers />,
+                          },
+                        ],
                       },
                       {
                         path: "mix-bag/clients/virtual-office",
                         element: <VirtualOfficeClients />,
+                      },
+                      {
+                        path: "mix-bag/clients/virtual-office/client-history/:clientId",
+                        element: <VirtualOfficeClientHistory />,
+                      },
+                      {
+                        path: "mix-bag/clients/virtual-office/client-history",
+                        element: (
+                          <Navigate
+                            to="/app/dashboard/sales-dashboard/mix-bag/clients/virtual-office"
+                            replace
+                          />
+                        ),
                       },
                       {
                         path: "mix-bag/clients/virtual-office/:clientId",
@@ -2366,13 +4936,18 @@ export const routes = createBrowserRouter([
                       },
                       {
                         path: "mix-bag/external-client/meetings/external-companies",
-                        element: <ExternalClientCompanies />,
+                        element: (
+                          <Navigate
+                            to="/app/dashboard/sales-dashboard/mix-bag/clients/external-meeting"
+                            replace
+                          />
+                        ),
                       },
                       {
                         path: "mix-bag/external-client/meetings",
                         element: (
                           <Navigate
-                            to="/app/dashboard/sales-dashboard/mix-bag/external-client/meetings/external-companies"
+                            to="/app/dashboard/sales-dashboard/mix-bag/clients/external-meeting"
                             replace
                           />
                         ),
@@ -3212,10 +5787,6 @@ export const routes = createBrowserRouter([
                             path: "monthly-invoice-reports",
                             element: <MonthlyInvoiceCommon />,
                           },
-                          {
-                            path: "payroll-reports",
-                            element: <PayrollReports />,
-                          },
                         ],
                       },
                       {
@@ -3246,14 +5817,6 @@ export const routes = createBrowserRouter([
                           {
                             path: "voucher-history",
                             element: <DepartmentVoucherHistory />,
-                          },
-                          {
-                            path: "payroll",
-                            element: <HrPayroll />,
-                          },
-                          {
-                            path: "payroll/:id",
-                            element: <ViewPayroll />,
                           },
                         ],
                       },
@@ -3557,13 +6120,18 @@ export const routes = createBrowserRouter([
                 element: <Chat />,
               },
               {
-                path: "secret-logs",
+                path: "logs",
                 element: (
                   <PerformancePermissionRoute
-                    element={<LogPage />}
+                    element={<Outlet />}
                     permissions={[PERMISSIONS.SIDEBAR_LOGS]}
                   />
                 ),
+                children: [
+                  { index: true, element: <LogAccess /> },
+                  { path: "permissions", element: <LogPermissions /> },
+                  { path: "permissions/:module", element: <LogModuleLogs /> },
+                ],
               },
               {
                 path: "profile",
@@ -3888,7 +6456,17 @@ export const routes = createBrowserRouter([
                   },
                 ],
               },
-              {
+              ...(() => {
+                const homePermissions = [
+                  PERMISSIONS.PERFORMANCE_ANNUAL_KPA_VS_ACHIEVEMENTS,
+                  PERMISSIONS.PERFORMANCE_DEPARTMENT_KPA_CARD,
+                  PERMISSIONS.PERFORMANCE_DEPARTMENT_KRA_CARD,
+                  PERMISSIONS.PERFORMANCE_ASSIGN_KRA_KPA,
+                  PERMISSIONS.PERFORMANCE_REPORT_KRA_KPA,
+                  PERMISSIONS.PERFORMANCE_KRA_PENDING_VS_COMPLETED,
+                  PERMISSIONS.PERFORMANCE_KPA_PENDING_VS_COMPLETED,
+                ];
+                const performanceRoute = {
                 path: "performance",
                 element: <PerformanceLayout />,
                 children: [
@@ -3896,15 +6474,7 @@ export const routes = createBrowserRouter([
                     path: "",
                     element: (
                       <PerformancePermissionRoute
-                        permissions={[
-                          PERMISSIONS.PERFORMANCE_ANNUAL_KPA_VS_ACHIEVEMENTS,
-                          PERMISSIONS.PERFORMANCE_DEPARTMENT_KPA_CARD,
-                          PERMISSIONS.PERFORMANCE_DEPARTMENT_KRA_CARD,
-                          PERMISSIONS.PERFORMANCE_ASSIGN_KRA_KPA,
-                          PERMISSIONS.PERFORMANCE_REPORT_KRA_KPA,
-                          PERMISSIONS.PERFORMANCE_KRA_PENDING_VS_COMPLETED,
-                          PERMISSIONS.PERFORMANCE_KPA_PENDING_VS_COMPLETED,
-                        ]}
+                        permissions={homePermissions}
                         element={<PerformanceHome />}
                       />
                     ),
@@ -4468,7 +7038,435 @@ export const routes = createBrowserRouter([
                     ),
                   },
                 ],
-              },
+                };
+                return [
+                  performanceRoute,
+                  {
+                    path: "kra-kpa",
+                    element: (
+                      <PerformancePermissionRoute
+                        permissions={[PERMISSIONS.KRAKPA_MODULE_ACCESS]}
+                        element={<PerformanceLayout />}
+                      />
+                    ),
+                    children: [
+                      {
+                        index: true,
+                        element: (
+                          <PerformancePermissionRoute
+                            permissions={[PERMISSIONS.KRAKPA_DASHBOARD]}
+                            element={<PerformanceHome onlyFirstTwoCards />}
+                          />
+                        ),
+                      },
+                      {
+                        path: "pending-approvals",
+                        element: (
+                          <PerformancePermissionRoute
+                            permissions={[PERMISSIONS.KRAKPA_PENDING_APPROVALS]}
+                            element={<KraKpaPendingApprovals />}
+                          />
+                        ),
+                      },
+                      {
+                        path: "departments",
+                        element: (
+                          <PerformancePermissionRoute
+                            permissions={[PERMISSIONS.KRAKPA_DEPARTMENTS]}
+                            element={<PerformanceAssignKraKpa
+                              memberDestination="/app/kra-kpa/department-KPA/member-wise-KPA/employee-dashboard"
+                              showAllDepartmentsForHr
+                            />}
+                          />
+                        ),
+                      },
+                      {
+                        path: "individual",
+                        children: [
+                          {
+                            index: true,
+                            element: (
+                              <Navigate
+                                to="kra-kpa/individual-Monthly-KPA"
+                                replace
+                              />
+                            ),
+                          },
+                          {
+                            path: "kra-kpa",
+                            element: (
+                              <PerformancePermissionRoute
+                                permissions={[
+                                  PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA,
+                                  PERMISSIONS.KRAKPA_SELF_KRA,
+                                  PERMISSIONS.KRAKPA_DUE_TASK,
+                                  PERMISSIONS.KRAKPA_DAILY_LOGS,
+                                  PERMISSIONS.KRAKPA_PENDING_APPROVALS,
+                                ]}
+                                mode="any"
+                                element={
+                                  <KraKpaIndividualLayout
+                                    section="kra-kpa"
+                                  />
+                                }
+                              />
+                            ),
+                            children: [
+                              {
+                                path: "individual-Monthly-KPA",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA,
+                                    ]}
+                                    element={<KraKpaIndividualMonthlyKpa />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "self-KRA",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_SELF_KRA]}
+                                    element={<KraKpaIndividualMonthlyKpa />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "due-task",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_DUE_TASK]}
+                                    element={<KraKpaDueTask />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "daily-logs",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_DAILY_LOGS]}
+                                    element={<KraKpaDailyLogs />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "pending-approvals",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_PENDING_APPROVALS,
+                                    ]}
+                                    element={<KraKpaPendingApprovals />}
+                                  />
+                                ),
+                              },
+                            ],
+                          },
+                          {
+                            path: "daily-score",
+                            element: (
+                              <PerformancePermissionRoute
+                                permissions={[
+                                  PERMISSIONS.KRAKPA_KPA_RATING,
+                                  PERMISSIONS.KRAKPA_DAILY_LOGS_RATING,
+                                ]}
+                                mode="any"
+                                element={
+                                  <KraKpaIndividualLayout section="daily-score" />
+                                }
+                              />
+                            ),
+                            children: [
+                              {
+                                path: "kpa-rating",
+                                element: (
+<PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_KPA_RATING,
+                                    ]}
+                                    mode="any"
+                                    element={<KraKpaRating />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "daily-logs-rating",
+                                element: (
+<PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_DAILY_LOGS_RATING,
+                                    ]}
+                                    mode="any"
+                                    element={<KraKpaRating />}
+                                  />
+                                ),
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                      {
+                        path: "department-KPA",
+                        element: (
+                          <PerformancePermissionRoute
+                            permissions={[
+                              PERMISSIONS.KRAKPA_DEPARTMENT_MONTHLY_KPA,
+                            ]}
+                            element={<KraKpaDepartmentEntry />}
+                          />
+                        ),
+                      },
+                      {
+                        path: "department-KPA/member-wise-KPA",
+                        children: [
+                          {
+                            index: true,
+                            element: (
+                              <PerformancePermissionRoute
+                                permissions={[PERMISSIONS.KRAKPA_MEMBER_WISE_KPA]}
+                                element={<PerformanceMemberWiseKraKpa />}
+                              />
+                            ),
+                          },
+                          {
+                            element: <KraKpaMemberDashboardLayout />,
+                            children: [
+                              {
+                                path: "employee-dashboard",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_EMPLOYEE_DASHBOARD,
+                                    ]}
+                                    element={<KraKpaEmployeeDashboard />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "member-pending-approvals",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_PENDING_APPROVALS,
+                                    ]}
+                                    element={<KraKpaPendingApprovals />}
+                                  />
+                                ),
+                              },
+                            ],
+                          },
+                          {
+                            path: "employee-dashboard/kra-kpa",
+                            element: (
+                              <PerformancePermissionRoute
+                                permissions={[
+                                  PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA,
+                                  PERMISSIONS.KRAKPA_SELF_KRA,
+                                  PERMISSIONS.KRAKPA_DUE_TASK,
+                                  PERMISSIONS.KRAKPA_DAILY_LOGS,
+                                ]}
+                                mode="any"
+                                element={
+                                  <KraKpaIndividualLayout
+                                    section="kra-kpa"
+                                    basePath="/app/kra-kpa/department-KPA/member-wise-KPA/employee-dashboard/kra-kpa"
+                                  />
+                                }
+                              />
+                            ),
+                            children: [
+                              {
+                                path: "individual-Monthly-KPA",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA,
+                                    ]}
+                                    element={<KraKpaIndividualMonthlyKpa />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "self-KRA",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_SELF_KRA]}
+                                    element={<KraKpaIndividualMonthlyKpa />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "due-task",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_DUE_TASK]}
+                                    element={<KraKpaDueTask />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "daily-logs",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_DAILY_LOGS]}
+                                    element={<KraKpaDailyLogs />}
+                                  />
+                                ),
+                              },
+                            ],
+                          },
+                          {
+                            path: "employee-dashboard/daily-score",
+                            element: (
+                              <PerformancePermissionRoute
+                                permissions={[
+                                  PERMISSIONS.KRAKPA_KPA_RATING,
+                                  PERMISSIONS.KRAKPA_DAILY_LOGS_RATING,
+                                ]}
+                                mode="any"
+                                element={
+                                  <KraKpaIndividualLayout
+                                    section="daily-score"
+                                    basePath="/app/kra-kpa/department-KPA/member-wise-KPA/employee-dashboard/daily-score"
+                                  />
+                                }
+                              />
+                            ),
+                            children: [
+                              {
+                                path: "kpa-rating",
+                                element: (
+<PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_KPA_RATING,
+                                    ]}
+                                    mode="any"
+                                    element={<KraKpaRating />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "daily-logs-rating",
+                                element: (
+<PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_DAILY_LOGS_RATING,
+                                    ]}
+                                    mode="any"
+                                    element={<KraKpaRating />}
+                                  />
+                                ),
+                              },
+                            ],
+                          },
+                          {
+                            element: (
+                              <PerformancePermissionRoute
+                                permissions={[
+                                  PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA,
+                                  PERMISSIONS.KRAKPA_SELF_KRA,
+                                  PERMISSIONS.KRAKPA_DUE_TASK,
+                                  PERMISSIONS.KRAKPA_DAILY_LOGS,
+                                  PERMISSIONS.KRAKPA_PENDING_APPROVALS,
+                                  PERMISSIONS.KRAKPA_KPA_RATING,
+                                  PERMISSIONS.KRAKPA_DAILY_LOGS_RATING,
+                                ]}
+                                mode="any"
+                                element={<DepartmentPerformanceLayout />}
+                              />
+                            ),
+                            children: [
+                              {
+                                path: "individual-Monthly-KPA",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA,
+                                    ]}
+                                    element={<KraKpaIndividualMonthlyKpa />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "self-KRA",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_SELF_KRA]}
+                                    element={<KraKpaIndividualMonthlyKpa />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "due-task",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_DUE_TASK]}
+                                    element={<KraKpaDueTask />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "daily-logs",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[PERMISSIONS.KRAKPA_DAILY_LOGS]}
+                                    element={<KraKpaDailyLogs />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "pending-approvals",
+                                element: (
+                                  <PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_PENDING_APPROVALS,
+                                    ]}
+                                    element={<KraKpaPendingApprovals />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "kpa-rating",
+                                element: (
+<PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_KPA_RATING,
+                                    ]}
+                                    mode="any"
+                                    element={<KraKpaRating />}
+                                  />
+                                ),
+                              },
+                              {
+                                path: "daily-logs-rating",
+                                element: (
+<PerformancePermissionRoute
+                                    permissions={[
+                                      PERMISSIONS.KRAKPA_DAILY_LOGS_RATING,
+                                    ]}
+                                    mode="any"
+                                    element={<KraKpaRating />}
+                                  />
+                                ),
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                      {
+                        path: "department-KPA/member-wise-KPA/:department",
+                        element: (
+                          <PerformancePermissionRoute
+                            permissions={[PERMISSIONS.KRAKPA_MEMBER_WISE_KPA]}
+                            element={<PerformanceMemberWiseKraKpa />}
+                          />
+                        ),
+                      },
+                    ],
+                  },
+                ];
+              })(),
               {
                 path: "tasks", // Parent path
                 element: <TasksLayout />, // Parent component for tasks
@@ -4693,10 +7691,30 @@ export const routes = createBrowserRouter([
                     ),
                   },
                   {
+                    path: "mix-bag/repeat-bookings",
+                    element: (
+                      <PerformancePermissionRoute
+                        element={<RepeatExternalCompaanies />}
+                        permissions={[
+                          PERMISSIONS.VISITORS_MIX_BAG_REPEAT_DAY_PASS,
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    path: "mix-bag/repeat-booking",
+                    element: (
+                      <Navigate
+                        to="/app/visitors/mix-bag/repeat-bookings"
+                        replace
+                      />
+                    ),
+                  },
+                  {
                     path: "mix-bag/repeat-day-pass",
                     element: (
                       <Navigate
-                        to="/app/visitors/mix-bag/repeat-day-pass/repeat-external-companies"
+                        to="/app/visitors/mix-bag/repeat-bookings"
                         replace
                       />
                     ),
@@ -4704,11 +7722,9 @@ export const routes = createBrowserRouter([
                   {
                     path: "mix-bag/repeat-day-pass/repeat-external-companies",
                     element: (
-                      <PerformancePermissionRoute
-                        element={<RepeatExternalCompaanies />}
-                        permissions={[
-                          PERMISSIONS.VISITORS_MIX_BAG_REPEAT_DAY_PASS,
-                        ]}
+                      <Navigate
+                        to="/app/visitors/mix-bag/repeat-bookings"
+                        replace
                       />
                     ),
                   },

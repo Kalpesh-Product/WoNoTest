@@ -1,5 +1,6 @@
+import { useFinanceNavigate as useNavigate } from "../Dashboard/FinanceDashboard/financeDashboard1";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Delete } from "@mui/icons-material";
@@ -14,7 +15,6 @@ import {
   IconButton,
   AvatarGroup,
   Avatar,
-  CircularProgress,
   MenuItem,
 } from "@mui/material";
 import AgTable from "../../components/AgTable";
@@ -25,6 +25,8 @@ import PrimaryButton from "../../components/PrimaryButton";
 import ThreeDotMenu from "../../components/ThreeDotMenu";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import DetalisFormatted from "../../components/DetalisFormatted";
+import MeetingTimeDetails from "../../components/MeetingTimeDetails";
+import { formatMeetingDateRange } from "../../utils/formatMeetingDateRange";
 import { Controller, useForm } from "react-hook-form";
 import humanDate from "../../utils/humanDateForamt";
 import humanTime from "../../utils/humanTime";
@@ -32,6 +34,7 @@ import { DatePicker, TimePicker } from "@mui/x-date-pickers";
 import dayjs from "dayjs";
 import UploadFileInput from "../../components/UploadFileInput";
 import { inrFormat } from "../../utils/currencyFormat";
+import { getMeetingDisplayStatus } from "../../utils/meetingStatus";
 import PageFrame from "../../components/Pages/PageFrame";
 import YearWiseTable from "../../components/Tables/YearWiseTable";
 import usePageDepartment from "../../hooks/usePageDepartment";
@@ -124,13 +127,21 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
   const location = useLocation();
   const department = usePageDepartment();
   const isTechDepartment = auth?.user?.departments?.some(
-    (dept) => dept._id === "6798ba9de469e809084e2494",
+    (dept) => dept?.name?.trim().toLowerCase() === "tech",
   );
   const departmentNames =
     auth?.user?.departments?.map((dept) => dept?.name?.trim()) || [];
   const isFinance =
     department?.name?.toLowerCase().includes("finance") ||
     location.pathname.includes("finance-dashboard");
+  const isFinanceDepartmentUser = departmentNames.some(
+    (deptName) => deptName?.toLowerCase() === "finance",
+  );
+  const meetingCompletionFilter = isFinance || isFinanceDepartmentUser
+    ? isTechDepartment
+      ? "true"
+      : "false"
+    : "include-unpaid-completed";
   const [currentTime, setCurrentTime] = useState(() =>
     dayjs().second(0).millisecond(0),
   );
@@ -177,6 +188,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
     Upcoming: { bg: "#E3F2FD", text: "#1565C0" }, // Light Blue
     Ongoing: { bg: "#FFF3E0", text: "#E65100" }, // Light Orange
     Completed: { bg: "#E8F5E9", text: "#1B5E20" }, // Light Green
+    Extended: { bg: "#EDE9FE", text: "#6D28D9" }, // Light Purple
     Cancelled: { bg: "#FFEBEE", text: "#B71C1C" }, // Light Red
     Available: { bg: "#E3F2FD", text: "#0D47A1" },
     Occupied: { bg: "#ECEFF1", text: "#37474F" },
@@ -238,10 +250,9 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
   const calculatePaymentDetails = (meeting, meetingRoom, discount = 0) => {
     if (!meeting || !meetingRoom?.perHourPrice) return null;
 
-    const start = new Date(meeting.startTime);
-    const end = new Date(meeting.endTime);
-    const durationInHours =
-      (end.getTime() - start.getTime()) / (1000 * 60 * 60);
+    const slots = meeting.bookingSlots?.length ? meeting.bookingSlots : [meeting];
+    const durationInHours = slots.reduce((hours, slot) =>
+      hours + (new Date(slot.endTime) - new Date(slot.startTime)) / (1000 * 60 * 60), 0);
 
     const amount = meetingRoom.perHourPrice * durationInHours;
     const safeDiscount = Number.isFinite(discount) ? discount : 0;
@@ -253,9 +264,9 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
       : "0.00";
 
     return {
-      amount,
-      gstAmount,
-      finalAmount,
+      amount: amount.toFixed(2),
+      gstAmount: gstAmount.toFixed(2),
+      finalAmount: finalAmount.toFixed(2),
       discountPercentage,
     };
   };
@@ -316,7 +327,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
           "external-meetings",
           meetingFilters.startDate,
           meetingFilters.endDate,
-          "false",
+          meetingCompletionFilter,
           pagination.page,
           pagination.limit,
           debouncedMeetingSearch,
@@ -338,7 +349,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
               startDate: meetingFilters.startDate,
               endDate: meetingFilters.endDate,
               type: "External",
-              completed: "false",
+              completed: meetingCompletionFilter,
               page: pagination.page,
               limit: pagination.limit,
               search: debouncedMeetingSearch || undefined,
@@ -377,6 +388,8 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
               .join(" ")
           : meeting.clientBookedBy?.employeeName || "Unknown",
         startTime: meeting.startTime,
+        displayMeetingStatus: getMeetingDisplayStatus(meeting),
+        scheduledEndTime: meeting.endTime,
         endTime:
           meeting.extendTime > meeting.endTime
             ? meeting.extendTime
@@ -397,7 +410,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
         paymentMode: meeting.paymentMode ?? "",
         paymentProofUrl: meeting?.paymentProof ?? "",
         paymentStatus: meeting.paymentStatus ?? false,
-        paymentVerification: meeting.paymentVerification || "Under Review",
+        paymentVerification: meeting.paymentVerification || "Pending",
         client:
           meeting.client ||
           meeting.externalClient?.companyName ||
@@ -557,18 +570,18 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
   });
 
   const { mutate: verifyPayment, isPending: isVerifyPayment } = useMutation({
-    mutationFn: async (data) => {
+    mutationFn: async ({ status, meetingId }) => {
       const respone = await axios.patch(
         `/api/meetings/update-meeting-payment-status`,
         {
-          status: data,
-          meetingId: selectedMeeting._id,
+          status,
+          meetingId,
         },
       );
 
       return respone.data;
     },
-    onSuccess: (data, paymentStatus) => {
+    onSuccess: (data, { status: paymentStatus, meetingId }) => {
       const meetingQueryKey = financeView
         ? "finance-external-meetings"
         : "external-meetings";
@@ -579,7 +592,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
           if (!Array.isArray(oldData)) return oldData;
 
           return oldData.map((meeting) =>
-            meeting?._id === selectedMeeting?._id
+            meeting?._id === meetingId
               ? { ...meeting, paymentVerification: paymentStatus }
               : meeting,
           );
@@ -728,8 +741,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
   };
 
   const handleVerifyPayment = (data, status) => {
-    setSelectedMeeting(data);
-    verifyPayment(status);
+    verifyPayment({ status, meetingId: data._id });
   };
 
   const handleAddChecklistItem = () => {
@@ -876,8 +888,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
   ]);
   //---------------------------------Event handlers----------------------------------------//
   const getFinanceStatus = (rowData = {}) => {
-    const isPaid =
-      rowData?.paymentStatus === "Paid" || rowData?.paymentStatus === true;
+    const isPaid = isMeetingPaid(rowData?.paymentStatus);
     const paymentVerificationStatus = String(
       rowData?.paymentVerification || "Pending",
     ).toLowerCase();
@@ -889,6 +900,8 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
     if (paymentVerificationStatus === "completed") return "Completed";
     return "Pending";
   };
+  const isMeetingPaid = (paymentStatus) =>
+    paymentStatus === "Paid" || paymentStatus === true;
 
   const getFinanceStatusChipStyle = (status) => {
     const normalizedStatus = String(status || "").toLowerCase();
@@ -942,10 +955,10 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
       pinned: "right",
       cellRenderer: (params) => (
         <Chip
-          label={params.value === "Paid" ? "Paid" : "Unpaid"}
+          label={isMeetingPaid(params.value) ? "Paid" : "Unpaid"}
           sx={{
-            backgroundColor: params.value === "Paid" ? "#D1FAE5" : "#FECACA", // Tailwind: green-100 / red-100
-            color: params.value === "Paid" ? "#047857" : "#B91C1C", // Tailwind: green-700 / red-700
+            backgroundColor: isMeetingPaid(params.value) ? "#D1FAE5" : "#FECACA", // Tailwind: green-100 / red-100
+            color: isMeetingPaid(params.value) ? "#047857" : "#B91C1C", // Tailwind: green-700 / red-700
             fontWeight: "bold",
           }}
         />
@@ -975,21 +988,26 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
           },
         ]
       : []),
-    {
-      field: "meetingStatus",
-      headerName: "Meeting Status",
-      sort: "desc",
-      cellRenderer: (params) => (
-        <Chip
-          label={params.value || ""}
-          sx={{
-            backgroundColor: statusColors[params.value]?.bg || "#F5F5F5",
-            color: statusColors[params.value]?.text || "#000",
-            fontWeight: "bold",
-          }}
-        />
-      ),
-    },
+    ...(financeView || isTechDepartment
+      ? [
+          {
+            field: "displayMeetingStatus",
+            headerName: financeView ? "Meeting Status" : "Status",
+            sort: "desc",
+            cellRenderer: (params) => (
+              <Chip
+                label={params.value || ""}
+                sx={{
+                  backgroundColor:
+                    statusColors[params.value]?.bg || "#F5F5F5",
+                  color: statusColors[params.value]?.text || "#000",
+                  fontWeight: "bold",
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       field: "housekeepingStatus",
       headerName: "Housekeeping Status",
@@ -1043,20 +1061,25 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
       cellRenderer: (params) => {
         const status = params.data.meetingStatus;
         const housekeepingStatus = params.data.housekeepingStatus;
-        const isPaid = params.data.paymentStatus === "Paid";
+        const isPaid = isMeetingPaid(params.data.paymentStatus);
         const isUpcoming = status === "Upcoming";
         const isCancelled = status === "Cancelled";
         const isOngoing = status === "Ongoing";
         const isCompleted = status === "Completed";
         const isHousekeepingPending = housekeepingStatus === "Pending";
         const isHousekeepingCompleted = housekeepingStatus === "Completed";
+        const meetingStartTime = dayjs(params.data.startTime);
+        const hasReachedStartTime =
+          meetingStartTime.isValid() && !currentTime.isBefore(meetingStartTime);
         const isVerified = params.data.paymentVerification === "Verified";
         const paymentVerificationStatus = params.data.paymentVerification;
 
-        const shouldHideMenu =
-          isCancelled || paymentVerificationStatus === "Verified" || !isPaid;
+        const editMenuItem = {
+          label: "Edit",
+          onClick: () => handleEditMeeting("edit", params.data),
+        };
 
-        const menuItems = [
+        const regularMenuItems = [
           // {
           //   label: "View",
           //   onClick: () => handleSelectedMeeting("viewDetails", params.data),
@@ -1100,11 +1123,9 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
                     onClick: () =>
                       handleOpenChecklistModal("update", params.data._id),
                   },
-                canEditMeeting(params.data) && {
-                  label: "Edit",
-                  onClick: () => handleEditMeeting("edit", params.data),
-                },
+                canEditMeeting(params.data) && editMenuItem,
                 !isOngoing &&
+                  hasReachedStartTime &&
                   !isHousekeepingPending && {
                     label: "Mark As Ongoing",
                     onClick: () => handleOngoing("ongoing", params.data._id),
@@ -1121,6 +1142,35 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
               ]
             : []),
         ].filter(Boolean);
+        const financeMenuItems = [
+          !isPaid && { label: "Wait for Payment" },
+          isPaid && paymentVerificationStatus === "Pending" && {
+            label: "Review Payment",
+            onClick: () => handleVerifyPayment(params.data, "Under Review"),
+          },
+          isPaid && paymentVerificationStatus === "Under Review" && {
+            label: "Verify Payment",
+            onClick: () => handleVerifyPayment(params.data, "Verified"),
+          },
+          isPaid && paymentVerificationStatus === "Verified" && {
+            label: "Completed",
+            onClick: () => handleVerifyPayment(params.data, "Completed"),
+          },
+          isPaid && paymentVerificationStatus === "Completed" && {
+            label: "Completed",
+          },
+        ].filter(Boolean);
+        const menuItems = financeView || isFinance
+          ? financeMenuItems
+          : isCompleted
+            ? [
+                !isFinanceDepartmentUser && !isPaid && {
+                  label: "Update Payment Details",
+                  onClick: () => handleOpenPaymentModal(params.data),
+                },
+                editMenuItem,
+              ].filter(Boolean)
+            : regularMenuItems;
 
         return (
           <div className="flex gap-2 items-center">
@@ -1148,16 +1198,14 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
   return (
     <div className="flex-col gap-4">
       <PageFrame>
-        {isMeetingsLoading && meetings.length === 0 ? (
-          <CircularProgress />
-        ) : (
-          <YearWiseTable
+        <YearWiseTable
             search
             dateColumn={"date"}
             initialDateRange={initialMeetingDateRange}
             onDateFilterChange={handleMeetingDateFilterChange}
             tableTitle={"Manage Meetings"}
             data={transformedMeetings || []}
+            loading={isMeetingsLoading && meetings.length === 0}
             columns={columns}
             exportData={shouldShowExportButton}
             serverPagination
@@ -1179,7 +1227,6 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
             searchValue={meetingSearch}
             onSearchChange={handleMeetingSearchChange}
           />
-        )}
       </PageFrame>
 
       {/* Checklist Modal */}
@@ -1319,20 +1366,18 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
               title="Agenda"
               detail={selectedMeeting.agenda || "N/A"}
             />
-            <DetalisFormatted title="Date" detail={selectedMeeting?.date} />
-            <DetalisFormatted
-              title="Time"
-              detail={`${humanTime(selectedMeeting.startTime)} - ${humanTime(
-                selectedMeeting.endTime,
-              )}`}
-            />
-            <DetalisFormatted
-              title="Duration"
-              detail={selectedMeeting.duration || "N/A"}
+            <DetalisFormatted title="Date" detail={formatMeetingDateRange(selectedMeeting)} />
+            <MeetingTimeDetails
+              startTime={selectedMeeting.startTime}
+              endTime={
+                selectedMeeting.scheduledEndTime || selectedMeeting.endTime
+              }
+              extendTime={selectedMeeting.extendTime}
+              duration={selectedMeeting.duration || "N/A"}
             />
             <DetalisFormatted
               title="Status"
-              detail={selectedMeeting.meetingStatus || "N/A"}
+              detail={selectedMeeting.displayMeetingStatus || "N/A"}
             />
             <DetalisFormatted
               title="Type"
@@ -1408,6 +1453,25 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
               />
             )} */}
 
+            <br />
+            <div className="font-bold">People Involved</div>
+            <DetalisFormatted
+              title="Participants"
+              detail={
+                selectedMeeting?.participants?.length
+                  ? selectedMeeting.participants
+                      .map((participant) =>
+                        participant?.employeeName ||
+                        [participant?.firstName, participant?.lastName]
+                          .filter(Boolean)
+                          .join(" ") ||
+                        participant?.name ||
+                        "N/A",
+                      )
+                      .join(", ")
+                  : "N/A"
+              }
+            />
             <DetalisFormatted
               title="Booked By"
               detail={selectedMeeting.bookedBy}
@@ -1487,7 +1551,7 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
             <DetalisFormatted
               title="Status"
               detail={
-                selectedMeeting?.paymentStatus === "Paid" ? "Paid" : "Unpaid"
+                isMeetingPaid(selectedMeeting?.paymentStatus) ? "Paid" : "Unpaid"
               }
             />
             <DetalisFormatted
@@ -1906,6 +1970,14 @@ const ExternalMeetingCLients = ({ financeView = false }) => {
                   type="number"
                   size="small"
                   fullWidth
+                  inputProps={{ step: "0.01" }}
+                  onBlur={(event) => {
+                    field.onBlur();
+                    const value = event.target.value;
+                    if (value !== "" && Number.isFinite(Number(value))) {
+                      field.onChange(Number(value).toFixed(2));
+                    }
+                  }}
                   error={!!paymentErrors.discountAmount}
                   helperText={paymentErrors.discountAmount?.message}
                 />

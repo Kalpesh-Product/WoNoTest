@@ -11,13 +11,16 @@ const TabLayout = ({
   defaultTabPath,
   hideTabsCondition = () => false,
   hideTabsOnPaths = [], // NEW PROP
+  containerClassName = "p-4",
   contentClassName = "py-4",
   fitTabLabels = false,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useIsMobile(768);
-  const normalizedBasePath = basePath.replace(/\/+$/, "");
+  const normalizedBasePath = (location.pathname.startsWith("/app/dashboard/finance-dashboard1")
+    ? basePath.replace(/^\/app\/dashboard\/finance-dashboard(?=\/|$)/, "/app/dashboard/finance-dashboard1")
+    : basePath).replace(/\/+$/, "");
   const { auth } = useAuth(); // 🆕 get user
   const userPermissions = auth?.user?.permissions?.permissions || []; // 🆕
 
@@ -97,7 +100,7 @@ const TabLayout = ({
   }
 
   return (
-    <div className="p-4">
+    <div className={containerClassName}>
       {showTabs && filteredTabs.length > 0 && (
         <Tabs
           value={activeTab === -1 ? false : activeTab}

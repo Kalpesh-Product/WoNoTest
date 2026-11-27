@@ -5,7 +5,8 @@ import TabLayout from "../../../components/Tabs/TabLayout";
 
 const TotalRevenueLayout = () => {
   const location = useLocation();
-   const isFinanceRoute = location.pathname.includes("/finance-dashboard/");
+   const isFinance1Route = location.pathname.includes("/finance-dashboard1/");
+   const isFinanceRoute = isFinance1Route || location.pathname.includes("/finance-dashboard/");
   const isMixBagRoute = location.pathname.includes("/mix-bag/");
   // const basePath = isMixBagRoute
   //   ? "/app/dashboard/sales-dashboard/mix-bag/revenue"
@@ -45,7 +46,9 @@ const TotalRevenueLayout = () => {
   //   },
   // ];
 
-  const basePath = isFinanceRoute
+  const basePath = isFinance1Route
+    ? "/app/dashboard/finance-dashboard1/mix-bag/revenue"
+    : isFinanceRoute
     ? "/app/dashboard/finance-dashboard/mix-bag/revenue"
     : isMixBagRoute
       ? "/app/dashboard/sales-dashboard/mix-bag/revenue"
@@ -54,6 +57,7 @@ const TotalRevenueLayout = () => {
     ? {
         totalRevenue: PERMISSIONS.FINANCE_TOTAL_REVENUE,
         coworking: PERMISSIONS.FINANCE_COWORKING_REVENUE,
+        flexyDesk: PERMISSIONS.FINANCE_COWORKING_REVENUE,
         meetings: PERMISSIONS.FINANCE_MEETINGS_REVENUE,
         virtualOffice: PERMISSIONS.FINANCE_VIRTUAL_OFFICE_REVENUE,
         workations: PERMISSIONS.FINANCE_WORKATIONS_REVENUE,
@@ -62,6 +66,7 @@ const TotalRevenueLayout = () => {
     : {
         totalRevenue: PERMISSIONS.SALES_TOTAL_REVENUE,
         coworking: PERMISSIONS.SALES_COWORKING,
+        flexyDesk: PERMISSIONS.SALES_FLEXY_DESK_REVENUE,
         meetings: PERMISSIONS.SALES_MEETINGS,
         virtualOffice: PERMISSIONS.SALES_VIRTUAL_OFFICE,
         workations: PERMISSIONS.SALES_WORKATIONS,
@@ -81,8 +86,18 @@ const TotalRevenueLayout = () => {
       permission: revenuePermissions.coworking.value,
     },
     {
+      label: "Flexy Desk",
+      path: "flexible-desk-clients",
+      permission: revenuePermissions.flexyDesk.value,
+    },
+    {
       label: "Meetings",
       path: "meetings",
+      permission: revenuePermissions.meetings.value,
+    },
+    {
+      label: "Day Pass",
+      path: "day-pass",
       permission: revenuePermissions.meetings.value,
     },
     {

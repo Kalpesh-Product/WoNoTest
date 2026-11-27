@@ -1,6 +1,13 @@
-import { Avatar, Button, Chip, MenuItem, TextField } from "@mui/material";
+import {
+  Autocomplete,
+  Avatar,
+  Button,
+  Chip,
+  MenuItem,
+  TextField,
+} from "@mui/material";
 import React, { useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import useAuth from "../../../../hooks/useAuth";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -15,7 +22,44 @@ import DetalisFormatted from "../../../../components/DetalisFormatted";
 import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import { setSelectedClient } from "../../../../redux/slices/clientSlice";
 import { setClientData } from "../../../../redux/slices/salesSlice";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
+
+const SOURCING_MANAGER_DEPARTMENT_IDS = new Set([
+  "67b2cf85b9b6ed5cedeb9a2e",
+  "6798ba9de469e809084e2494",
+]);
+
+const canCreateVirtualOfficeSourcingOption = (user) => {
+  const departments = Array.isArray(user?.departments) ? user.departments : [];
+  const roles = [
+    ...(Array.isArray(user?.role) ? user.role : []),
+    ...(Array.isArray(user?.roles) ? user.roles : []),
+  ];
+  const normalize = (value) =>
+    String(value || "")
+      .trim()
+      .toLowerCase();
+
+  return (
+    departments.some((department) => {
+      const departmentId = String(department?._id || department || "");
+      const departmentName = normalize(
+        department?.name || department?.departmentName,
+      );
+      return (
+        SOURCING_MANAGER_DEPARTMENT_IDS.has(departmentId) ||
+        ["top management", "tech", "tech department"].includes(departmentName)
+      );
+    }) ||
+    roles.some((role) => {
+      const roleTitle = normalize(role?.roleTitle || role?.name || role);
+      return (
+        roleTitle.includes("top management") ||
+        roleTitle.includes("tech department")
+      );
+    })
+  );
+};
 
 const buildRateSchedule = (
   startDate,
@@ -28,7 +72,12 @@ const buildRateSchedule = (
   const baseRate = Number(openDeskRate) || 0;
   const increment = Number(annualIncrement) || 0;
 
-  if (!start.isValid() || !end.isValid() || !end.isAfter(start, "day") || !baseRate) {
+  if (
+    !start.isValid() ||
+    !end.isValid() ||
+    !end.isAfter(start, "day") ||
+    !baseRate
+  ) {
     return [];
   }
 
@@ -73,8 +122,8 @@ const formatCurrency = (value) => {
 };
 
 const useCurrentMonthStartDate = () => {
-  const [currentMonthStartDate, setCurrentMonthStartDate] = useState(
-    () => dayjs().startOf("month").toISOString(),
+  const [currentMonthStartDate, setCurrentMonthStartDate] = useState(() =>
+    dayjs().startOf("month").format("YYYY-MM-DD"),
   );
 
   useEffect(() => {
@@ -86,12 +135,12 @@ const useCurrentMonthStartDate = () => {
       const delay = Math.max(nextMonthStart.diff(now), 0);
 
       timeoutId = window.setTimeout(() => {
-        setCurrentMonthStartDate(dayjs().startOf("month").toISOString());
+        setCurrentMonthStartDate(dayjs().startOf("month").format("YYYY-MM-DD"));
         scheduleNextUpdate();
       }, delay);
     };
 
-    setCurrentMonthStartDate(dayjs().startOf("month").toISOString());
+    setCurrentMonthStartDate(dayjs().startOf("month").format("YYYY-MM-DD"));
     scheduleNextUpdate();
 
     return () => {
@@ -168,22 +217,39 @@ const calculateAgreementExpiry = (startDate, endDate, referenceStartDate) => {
 };
 
 const VirtualOfficeClientDetails = () => {
+  const location = useLocation();
   const dispatch = useDispatch();
   const axios = useAxiosPrivate();
   const queryClient = useQueryClient();
   const { auth } = useAuth();
+  const canCreateSourcingOption = useMemo(
+    () => canCreateVirtualOfficeSourcingOption(auth?.user),
+    [auth?.user],
+  );
   const { clientId } = useParams();
   const selectedClient = useSelector((state) => state.client.selectedClient);
   const clientsData = useSelector((state) => state.sales.clientsData);
   const currentMonthStartDate = useCurrentMonthStartDate();
   const DEFAULT_BOOKING_TYPE = "Direct";
   const BOOKING_TYPE_OPTIONS = ["Direct", "SPV Booking"];
+  const DEFAULT_SOURCING_OPTIONS = [
+    "Google",
+    "IPC",
+    "LinkedIn",
+    "Referral",
+    "Walk-IN",
+    "WhatsApp",
+  ];
+  const CURRENT_STATUS_OPTIONS = ["In Progress", "Yet to start", "On Hold"];
   const normalizedClientName = useMemo(
-    () => decodeURIComponent(clientId || "").trim().toLowerCase(),
+    () =>
+      decodeURIComponent(clientId || "")
+        .trim()
+        .toLowerCase(),
     [clientId],
   );
 
-  const { control, handleSubmit, reset, setValue } = useForm({
+  const { control, getValues, handleSubmit, reset, setValue } = useForm({
     defaultValues: {
       clientName: "",
       serviceName: "",
@@ -197,11 +263,15 @@ const VirtualOfficeClientDetails = () => {
       unitNo: "",
       cabinDesks: 0,
       securityDeposit: 0,
+      monthlyFee: 0,
+      deskRate: 0,
       billingFrequency: "Yearly",
       openDesks: 0,
       totalDesks: 0,
       bookingType: DEFAULT_BOOKING_TYPE,
       openDeskRate: 0,
+      brokerage: 0,
+      internalLead: "",
       receivedAmount: 0,
       totalReceivedAmount: 0,
       cabinDeskRate: 0,
@@ -219,11 +289,83 @@ const VirtualOfficeClientDetails = () => {
       hoPocName: "",
       hoPocEmail: "",
       hoPocPhone: "",
+      hoPocAddress: "",
+      alternateAdminName: "",
+      alternateAdminPhone: "",
       clientStatus: true,
+      channel: "",
+      currentStatus: "In Progress",
       createdAt: "",
       updatedAt: "",
     },
   });
+
+  const [sourcingInput, setSourcingInput] = useState("");
+  const { data: storedSourcingOptions = [] } = useQuery({
+    queryKey: ["virtualOfficeSourcingOptions"],
+    queryFn: async () => {
+      const response = await axios.get(
+        "/api/sales/virtual-office/sourcing-options",
+      );
+      return response.data;
+    },
+  });
+  const sourcingOptions = storedSourcingOptions.length
+    ? storedSourcingOptions
+    : DEFAULT_SOURCING_OPTIONS;
+
+  const { mutate: saveSourcingOption, isPending: isSavingSourcingOption } =
+    useMutation({
+      mutationFn: async (option) => {
+        const response = await axios.post(
+          "/api/sales/virtual-office/sourcing-options",
+          { option },
+        );
+        return response.data;
+      },
+      onSuccess: (data) => {
+        queryClient.setQueryData(
+          ["virtualOfficeSourcingOptions"],
+          data.options,
+        );
+        toast.success(data.message);
+      },
+      onError: (error) => {
+        toast.error(
+          error?.response?.data?.message ||
+            error?.message ||
+            "Failed to add sourcing",
+        );
+      },
+    });
+
+  const handleAddSourcingOption = (option) => {
+    if (!canCreateSourcingOption) return;
+
+    const nextOption = String(option || "").trim();
+    if (!nextOption) return;
+
+    const existingOption = sourcingOptions.find(
+      (item) => item.toLowerCase() === nextOption.toLowerCase(),
+    );
+    const selectedOption = existingOption || nextOption;
+
+    setValue("channel", selectedOption, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+    setSourcingInput(selectedOption);
+
+    if (!existingOption) {
+      queryClient.setQueryData(
+        ["virtualOfficeSourcingOptions"],
+        [...sourcingOptions, selectedOption].sort((first, second) =>
+          first.localeCompare(second, undefined, { sensitivity: "base" }),
+        ),
+      );
+      saveSourcingOption(selectedOption);
+    }
+  };
 
   const virtualOfficeClientId = /^[a-fA-F0-9]{24}$/.test(clientId)
     ? clientId
@@ -234,13 +376,15 @@ const VirtualOfficeClientDetails = () => {
     enabled:
       Boolean(normalizedClientName) &&
       !/^[a-fA-F0-9]{24}$/.test(clientId || "") &&
-      (selectedClient?.clientName || "").trim().toLowerCase() !== normalizedClientName,
+      (selectedClient?.clientName || "").trim().toLowerCase() !==
+        normalizedClientName,
     queryFn: async () => {
       const response = await axios.get("/api/sales/virtual-office/clients");
       const clients = Array.isArray(response?.data) ? response.data : [];
       const matchedClient = clients.find(
         (client) =>
-          (client?.clientName || "").trim().toLowerCase() === normalizedClientName,
+          (client?.clientName || "").trim().toLowerCase() ===
+          normalizedClientName,
       );
 
       if (matchedClient?._id) {
@@ -279,7 +423,9 @@ const VirtualOfficeClientDetails = () => {
     },
   });
 
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(
+    () => location.state?.editMode === true,
+  );
   const selectedBuilding = useWatch({ control, name: "building" });
   const watchedCabinDesks = useWatch({ control, name: "cabinDesks" });
   const watchedOpenDesks = useWatch({ control, name: "openDesks" });
@@ -293,7 +439,9 @@ const VirtualOfficeClientDetails = () => {
   const termStartDateValue = useWatch({ control, name: "termStartDate" });
   const termEndValue = useWatch({ control, name: "termEnd" });
   const resolveUnitId = (client) =>
-    typeof client?.unit === "object" ? client?.unit?._id || "" : client?.unit || "";
+    typeof client?.unit === "object"
+      ? client?.unit?._id || ""
+      : client?.unit || "";
   const resolveBuildingId = (client) => {
     if (typeof client?.unit === "object" && client?.unit?.building) {
       return typeof client.unit.building === "object"
@@ -309,8 +457,11 @@ const VirtualOfficeClientDetails = () => {
   };
   const calculatedTotalTermMonths = useMemo(() => {
     const startDate =
-      termStartDateValue || selectedClient?.termStartDate || selectedClient?.startDate;
-    const endDate = termEndValue || selectedClient?.termEnd || selectedClient?.endDate;
+      termStartDateValue ||
+      selectedClient?.termStartDate ||
+      selectedClient?.startDate;
+    const endDate =
+      termEndValue || selectedClient?.termEnd || selectedClient?.endDate;
 
     return calculateTotalTermMonths(startDate, endDate);
   }, [
@@ -324,7 +475,9 @@ const VirtualOfficeClientDetails = () => {
   const rateSchedule = useMemo(
     () =>
       buildRateSchedule(
-        termStartDateValue || selectedClient?.termStartDate || selectedClient?.startDate,
+        termStartDateValue ||
+          selectedClient?.termStartDate ||
+          selectedClient?.startDate,
         termEndValue || selectedClient?.termEnd || selectedClient?.endDate,
         watchedOpenDeskRate,
         watchedAnnualIncrement,
@@ -351,8 +504,19 @@ const VirtualOfficeClientDetails = () => {
     [watchedCabinDesks, watchedOpenDesks],
   );
   const computedRevenue = useMemo(
-    () => Number(watchedTotalDesks || selectedClient?.totalDesks || computedTotalDesks || 0) * Number(computedCurrentRate || 0),
-    [computedCurrentRate, computedTotalDesks, selectedClient?.totalDesks, watchedTotalDesks],
+    () =>
+      Number(
+        watchedTotalDesks ||
+          selectedClient?.totalDesks ||
+          computedTotalDesks ||
+          0,
+      ) * Number(computedCurrentRate || 0),
+    [
+      computedCurrentRate,
+      computedTotalDesks,
+      selectedClient?.totalDesks,
+      watchedTotalDesks,
+    ],
   );
   const computedRemainingAmount = useMemo(
     () => computedRevenue - Number(watchedTotalReceivedAmount || 0),
@@ -362,7 +526,9 @@ const VirtualOfficeClientDetails = () => {
   const calculatedAgreementExpiry = useMemo(
     () =>
       calculateAgreementExpiry(
-        termStartDateValue || selectedClient?.termStartDate || selectedClient?.startDate,
+        termStartDateValue ||
+          selectedClient?.termStartDate ||
+          selectedClient?.startDate,
         termEndValue || selectedClient?.termEnd || selectedClient?.endDate,
         selectedClient?.termStartDate || selectedClient?.startDate,
       ),
@@ -379,7 +545,9 @@ const VirtualOfficeClientDetails = () => {
   const { data: units = [], isLoading: isUnitsLoading } = useQuery({
     queryKey: ["units", "virtual-office-client-details"],
     queryFn: async () => {
-      const response = await axios.get("/api/company/fetch-units?deskCalculated=true");
+      const response = await axios.get(
+        "/api/company/fetch-units?deskCalculated=true",
+      );
       return response.data;
     },
   });
@@ -391,7 +559,9 @@ const VirtualOfficeClientDetails = () => {
       typeof selectedUnit === "string" ? selectedUnit : selectedUnit?._id;
 
     if (!selectedUnitId) {
-      return typeof selectedUnit === "object" && selectedUnit ? selectedUnit : null;
+      return typeof selectedUnit === "object" && selectedUnit
+        ? selectedUnit
+        : null;
     }
 
     return (
@@ -412,9 +582,7 @@ const VirtualOfficeClientDetails = () => {
         building:
           selectedUnitDetails?.building?._id ||
           resolveBuildingId(selectedClient),
-        unit:
-          selectedUnitDetails?._id ||
-          resolveUnitId(selectedClient),
+        unit: selectedUnitDetails?._id || resolveUnitId(selectedClient),
         unitName:
           selectedUnitDetails?.unitName ||
           selectedClient.unit?.unitName ||
@@ -437,15 +605,21 @@ const VirtualOfficeClientDetails = () => {
           "",
         cabinDesks: selectedClient.cabinDesks || 0,
         securityDeposit: selectedClient.securityDeposit || 0,
+        monthlyFee: selectedClient.monthlyFee ?? 0,
+        deskRate: selectedClient.deskRate ?? 0,
         billingFrequency: selectedClient.billingFrequency || "Yearly",
         openDesks: selectedClient.openDesks || 0,
         totalDesks:
           Number(selectedClient.cabinDesks || 0) +
           Number(selectedClient.openDesks || 0),
         openDeskRate: selectedClient.openDeskRate || 0,
+        brokerage: selectedClient.brokerage || 0,
+        internalLead: selectedClient.internalLead || "",
         receivedAmount: selectedClient.receivedAmount || 0,
         totalReceivedAmount:
-          selectedClient.totalReceivedAmount ?? selectedClient.receivedAmount ?? 0,
+          selectedClient.totalReceivedAmount ??
+          selectedClient.receivedAmount ??
+          0,
         cabinDeskRate: selectedClient.cabinDeskRate || 0,
         annualIncrement: selectedClient.annualIncrement || 0,
         perDeskMeetingCredits: selectedClient.perDeskMeetingCredits || 0,
@@ -455,7 +629,7 @@ const VirtualOfficeClientDetails = () => {
         termEnd: selectedClient.termEnd || selectedClient.endDate,
         lockInPeriodMonths:
           selectedClient.lockInPeriodMonths || selectedClient.lockinPeriod || 0,
-        rentDate: currentMonthStartDate,
+        rentDate: selectedClient.rentDate || currentMonthStartDate,
         nextIncrementDate:
           selectedClient.nextIncrementDate || selectedClient.nextIncrement,
         localPocName: selectedClient.localPoc?.name || "",
@@ -464,10 +638,16 @@ const VirtualOfficeClientDetails = () => {
         hoPocName: selectedClient.hoPoc?.name || "",
         hoPocEmail: selectedClient.hoPoc?.email || "",
         hoPocPhone: selectedClient.hoPoc?.phone || "",
+        hoPocAddress: selectedClient.hoPoc?.address || "",
+        alternateAdminName: selectedClient.alternateAdmin?.name || "",
+        alternateAdminPhone: selectedClient.alternateAdmin?.phone || "",
         clientStatus: selectedClient.clientStatus ?? selectedClient.isActive,
+        channel: selectedClient.channel || "",
+        currentStatus: selectedClient.currentStatus || "In Progress",
         createdAt: selectedClient.createdAt,
         updatedAt: selectedClient.updatedAt,
       });
+      setSourcingInput(selectedClient.channel || "");
     }
   }, [currentMonthStartDate, reset, selectedClient, selectedUnitDetails]);
   const filteredUnits = useMemo(() => {
@@ -484,14 +664,13 @@ const VirtualOfficeClientDetails = () => {
     }
 
     const currentUnit = control._formValues.unit;
-    if (currentUnit && !filteredUnits.some((item) => item._id === currentUnit)) {
+    if (
+      currentUnit &&
+      !filteredUnits.some((item) => item._id === currentUnit)
+    ) {
       setValue("unit", "");
     }
   }, [control._formValues.unit, filteredUnits, isEditing, setValue]);
-
-  useEffect(() => {
-    setValue("rentDate", currentMonthStartDate);
-  }, [currentMonthStartDate, setValue]);
 
   useEffect(() => {
     setValue("totalDesks", computedTotalDesks);
@@ -513,25 +692,33 @@ const VirtualOfficeClientDetails = () => {
       city: data.hoCity,
       state: data.hoState,
       clientStatus: data.clientStatus === true || data.clientStatus === "true",
+      channel: data.channel || "",
+      currentStatus: data.currentStatus || "In Progress",
       bookingType: data.bookingType || DEFAULT_BOOKING_TYPE,
       building: data.building,
       unit: data.unit,
       cabinDesks: Number(data.cabinDesks) || 0,
       securityDeposit: Number(data.securityDeposit) || 0,
+      monthlyFee: Number(data.monthlyFee) || 0,
+      deskRate: Number(data.deskRate) || 0,
       billingFrequency: data.billingFrequency,
       openDesks: Number(data.openDesks) || 0,
       cabinDeskRate: Number(data.cabinDeskRate) || 0,
       openDeskRate: Number(data.openDeskRate) || 0,
+      brokerage: Number(data.brokerage) || 0,
+      internalLead: data.internalLead || "",
       receivedAmount: Number(data.receivedAmount) || 0,
       totalReceivedAmount:
         Number(data.totalReceivedAmount) || Number(data.receivedAmount) || 0,
       annualIncrement: Number(data.annualIncrement) || 0,
       perDeskMeetingCredits: Number(data.perDeskMeetingCredits) || 0,
-      termStartDate: data.termStartDate,
-      termEnd: data.termEnd,
+      termStartDate: dayjs(data.termStartDate).format("YYYY-MM-DD"),
+      termEnd: dayjs(data.termEnd).format("YYYY-MM-DD"),
       lockInPeriodMonths: Number(data.lockInPeriodMonths) || 0,
-      rentDate: data.rentDate || currentMonthStartDate,
-      nextIncrementDate: data.nextIncrementDate,
+      rentDate: dayjs(data.rentDate).format("YYYY-MM-DD"),
+      nextIncrementDate: data.nextIncrementDate
+        ? dayjs(data.nextIncrementDate).format("YYYY-MM-DD")
+        : null,
       localPoc: {
         name: data.localPocName,
         email: data.localPocEmail,
@@ -541,6 +728,11 @@ const VirtualOfficeClientDetails = () => {
         name: data.hoPocName,
         email: data.hoPocEmail,
         phone: data.hoPocPhone,
+        address: data.hoPocAddress,
+      },
+      alternateAdmin: {
+        name: data.alternateAdminName || "",
+        phone: data.alternateAdminPhone || "",
       },
     };
 
@@ -564,6 +756,9 @@ const VirtualOfficeClientDetails = () => {
       const updatedClient = {
         ...selectedClient,
         ...serverData,
+        monthlyFee: serverData.monthlyFee ?? payload.monthlyFee,
+        deskRate: serverData.deskRate ?? payload.deskRate,
+        alternateAdmin: serverData.alternateAdmin ?? payload.alternateAdmin,
         building: submittedBuildingId,
         unit: submittedUnit || serverData.unit || data.unit,
         buildingName:
@@ -588,17 +783,29 @@ const VirtualOfficeClientDetails = () => {
         hoPocName: payload.hoPoc.name,
         hoPocEmail: payload.hoPoc.email,
         hoPocPhone: payload.hoPoc.phone,
+        hoPocAddress: payload.hoPoc.address,
+        alternateAdminName: payload.alternateAdmin.name,
+        alternateAdminPhone: payload.alternateAdmin.phone,
         // Map other potentially renamed fields back for UI compatibility
         hoCity: serverData.city || serverData.hoCity || data.hoCity,
         hoState: serverData.state || serverData.hoState || data.hoState,
-        clientStatus: serverData.clientStatus ?? serverData.isActive ?? data.clientStatus,
+        clientStatus:
+          serverData.clientStatus ?? serverData.isActive ?? data.clientStatus,
         lockInPeriodMonths:
           (serverData.lockInPeriodMonths ??
             serverData.lockinPeriod ??
-            Number(data.lockInPeriodMonths)) || 0,
-        termStartDate: serverData.termStartDate ?? serverData.startDate ?? data.termStartDate,
+            Number(data.lockInPeriodMonths)) ||
+          0,
+        termStartDate:
+          serverData.termStartDate ??
+          serverData.startDate ??
+          data.termStartDate,
         termEnd: serverData.termEnd ?? serverData.endDate ?? data.termEnd,
-        nextIncrementDate: serverData.nextIncrementDate ?? serverData.nextIncrement ?? data.nextIncrementDate,
+        rentDate: serverData.rentDate ?? data.rentDate,
+        nextIncrementDate:
+          serverData.nextIncrementDate ??
+          serverData.nextIncrement ??
+          data.nextIncrementDate,
       };
 
       dispatch(setSelectedClient(updatedClient));
@@ -617,9 +824,15 @@ const VirtualOfficeClientDetails = () => {
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["virtualOfficeRevenue"] }),
-        queryClient.invalidateQueries({ queryKey: ["virtualOfficeClientOptions"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["virtualOfficeClientOptions"],
+        }),
         queryClient.invalidateQueries({
           queryKey: ["virtualOfficeClient", selectedClient._id],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["virtual-office-client-history", selectedClient._id],
+          refetchType: "all",
         }),
       ]);
 
@@ -652,7 +865,8 @@ const VirtualOfficeClientDetails = () => {
   const handleReset = () => {
     if (selectedClient) {
       const resetUnit =
-        units.find((item) => item._id === resolveUnitId(selectedClient)) || null;
+        units.find((item) => item._id === resolveUnitId(selectedClient)) ||
+        null;
       const resetBuildingId =
         resetUnit?.building?._id ||
         resetUnit?.building ||
@@ -667,7 +881,11 @@ const VirtualOfficeClientDetails = () => {
         hoState: selectedClient.state || selectedClient.hoState,
         building: resetBuildingId,
         unit: resolveUnitId(selectedClient),
-        unitName: selectedClient.unit?.unitName || selectedClient.unitName || resetUnit?.unitName || "",
+        unitName:
+          selectedClient.unit?.unitName ||
+          selectedClient.unitName ||
+          resetUnit?.unitName ||
+          "",
         unitNo:
           selectedClient.unit?.unitNo ||
           selectedClient.unitNo ||
@@ -686,13 +904,19 @@ const VirtualOfficeClientDetails = () => {
         cabinDesks: selectedClient.cabinDesks || 0,
         openDesks: selectedClient.openDesks || 0,
         securityDeposit: selectedClient.securityDeposit || 0,
+        monthlyFee: selectedClient.monthlyFee ?? 0,
+        deskRate: selectedClient.deskRate ?? 0,
         totalDesks:
           Number(selectedClient.cabinDesks || 0) +
           Number(selectedClient.openDesks || 0),
         openDeskRate: selectedClient.openDeskRate || 0,
+        brokerage: selectedClient.brokerage || 0,
+        internalLead: selectedClient.internalLead || "",
         receivedAmount: selectedClient.receivedAmount || 0,
         totalReceivedAmount:
-          selectedClient.totalReceivedAmount ?? selectedClient.receivedAmount ?? 0,
+          selectedClient.totalReceivedAmount ??
+          selectedClient.receivedAmount ??
+          0,
         cabinDeskRate: selectedClient.cabinDeskRate || 0,
         annualIncrement: selectedClient.annualIncrement || 0,
         perDeskMeetingCredits: selectedClient.perDeskMeetingCredits || 0,
@@ -702,7 +926,7 @@ const VirtualOfficeClientDetails = () => {
         termEnd: selectedClient.termEnd || selectedClient.endDate,
         lockInPeriodMonths:
           selectedClient.lockInPeriodMonths || selectedClient.lockinPeriod || 0,
-        rentDate: currentMonthStartDate,
+        rentDate: selectedClient.rentDate || currentMonthStartDate,
         nextIncrementDate:
           selectedClient.nextIncrementDate || selectedClient.nextIncrement,
         localPocName: selectedClient.localPoc?.name || "",
@@ -711,27 +935,45 @@ const VirtualOfficeClientDetails = () => {
         hoPocName: selectedClient.hoPoc?.name || "",
         hoPocEmail: selectedClient.hoPoc?.email || "",
         hoPocPhone: selectedClient.hoPoc?.phone || "",
+        hoPocAddress: selectedClient.hoPoc?.address || "",
+        alternateAdminName: selectedClient.alternateAdmin?.name || "",
+        alternateAdminPhone: selectedClient.alternateAdmin?.phone || "",
         clientStatus: selectedClient.clientStatus ?? selectedClient.isActive,
+        channel: selectedClient.channel || "",
+        currentStatus: selectedClient.currentStatus || "In Progress",
         createdAt: selectedClient.createdAt,
         updatedAt: selectedClient.updatedAt,
       });
+      setSourcingInput(selectedClient.channel || "");
     }
   };
 
-  const renderDatePickerField = (field, label, disabled = false) => (
+  const renderDatePickerField = (
+    field,
+    label,
+    disabled = false,
+    onDateChange,
+    errorMessage,
+  ) => (
     <LocalizationProvider dateAdapter={AdapterDayjs}>
       <DatePicker
         label={label}
         format="DD-MM-YYYY"
         value={field.value ? dayjs(field.value) : null}
         disabled={disabled}
-        onChange={(dateValue) =>
-          field.onChange(dateValue ? dayjs(dateValue).toISOString() : "")
-        }
+        onChange={(dateValue) => {
+          const normalizedDate = dateValue
+            ? dayjs(dateValue).format("YYYY-MM-DD")
+            : "";
+          field.onChange(normalizedDate);
+          onDateChange?.(normalizedDate);
+        }}
         slotProps={{
           textField: {
             size: "small",
             fullWidth: true,
+            error: Boolean(errorMessage),
+            helperText: errorMessage,
           },
         }}
       />
@@ -750,7 +992,9 @@ const VirtualOfficeClientDetails = () => {
           <PrimaryButton
             handleSubmit={handleEditToggle}
             title={isEditing ? "Cancel" : "Edit"}
-            disabled={isClientLoading || isClientByNameLoading || !selectedClient?._id}
+            disabled={
+              isClientLoading || isClientByNameLoading || !selectedClient?._id
+            }
           />
         </div>
       </div>
@@ -767,7 +1011,11 @@ const VirtualOfficeClientDetails = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols sm:grid-cols-1 md:grid-cols-1 gap-4 p-4">
+                <div
+                  className={`grid grid-cols-1 gap-4 p-4 ${
+                    isEditing ? "lg:grid-cols-2" : ""
+                  }`}
+                >
                   {[
                     "clientName",
                     "sector",
@@ -809,7 +1057,7 @@ const VirtualOfficeClientDetails = () => {
                                 fullWidth
                                 disabled
                               />
-                               ) : fieldKey === "remainingAmount" ? (
+                            ) : fieldKey === "remainingAmount" ? (
                               <TextField
                                 {...field}
                                 size="small"
@@ -868,30 +1116,188 @@ const VirtualOfficeClientDetails = () => {
                           <div className="w-full">
                             <span className="text-gray-500">
                               {fieldKey === "bookingType"
-                                ? selectedClient?.bookingType || DEFAULT_BOOKING_TYPE
+                                ? selectedClient?.bookingType ||
+                                  DEFAULT_BOOKING_TYPE
                                 : fieldKey === "revenue"
                                   ? formatCurrency(computedRevenue)
-                                    : fieldKey === "receivedAmount"
-                                      ? formatCurrency(selectedClient?.receivedAmount || 0)
+                                  : fieldKey === "receivedAmount"
+                                    ? formatCurrency(
+                                        selectedClient?.receivedAmount || 0,
+                                      )
                                     : fieldKey === "totalReceivedAmount"
                                       ? formatCurrency(
                                           selectedClient?.totalReceivedAmount ??
                                             selectedClient?.receivedAmount ??
                                             0,
                                         )
-                                    : fieldKey === "remainingAmount"
-                                      ? formatCurrency(computedRemainingAmount)
-                                  : (fieldKey === "hoCity"
-                                ? selectedClient?.city || selectedClient?.hoCity
-                                : fieldKey === "hoState"
-                                  ? selectedClient?.state || selectedClient?.hoState
-                                  : selectedClient?.[fieldKey]) || "N/A"}
+                                      : fieldKey === "remainingAmount"
+                                        ? formatCurrency(
+                                            computedRemainingAmount,
+                                          )
+                                        : (fieldKey === "hoCity"
+                                            ? selectedClient?.city ||
+                                              selectedClient?.hoCity
+                                            : fieldKey === "hoState"
+                                              ? selectedClient?.state ||
+                                                selectedClient?.hoState
+                                              : selectedClient?.[fieldKey]) ||
+                                          "N/A"}
                             </span>
                           </div>
                         </div>
                       )}
                     </div>
                   ))}
+                  <div
+                    className={`grid grid-cols-1 gap-4 ${
+                      isEditing ? "lg:col-span-2 lg:grid-cols-2" : ""
+                    }`}
+                  >
+                    {isEditing ? (
+                      <>
+                        <Controller
+                          name="channel"
+                          control={control}
+                          render={({ field }) => (
+                            <Autocomplete
+                              freeSolo={canCreateSourcingOption}
+                              selectOnFocus
+                              clearOnBlur={false}
+                              handleHomeEndKeys
+                              options={sourcingOptions}
+                              value={field.value || null}
+                              inputValue={sourcingInput}
+                              loading={isSavingSourcingOption}
+                              onInputChange={(_event, value, reason) => {
+                                if (reason !== "reset") {
+                                  setSourcingInput(value);
+                                }
+                              }}
+                              onChange={(_event, value) => {
+                                if (value && typeof value === "object") {
+                                  handleAddSourcingOption(value.inputValue);
+                                  return;
+                                }
+
+                                if (
+                                  value &&
+                                  !sourcingOptions.some(
+                                    (option) =>
+                                      option.toLowerCase() ===
+                                      value.toLowerCase(),
+                                  )
+                                ) {
+                                  handleAddSourcingOption(value);
+                                  return;
+                                }
+
+                                field.onChange(value || "");
+                                setSourcingInput(value || "");
+                              }}
+                              filterOptions={(options, params) => {
+                                const typedValue = params.inputValue.trim();
+                                const filteredOptions = options.filter(
+                                  (option) =>
+                                    option
+                                      .toLowerCase()
+                                      .includes(typedValue.toLowerCase()),
+                                );
+                                const alreadyExists = options.some(
+                                  (option) =>
+                                    option.toLowerCase() ===
+                                    typedValue.toLowerCase(),
+                                );
+
+                                if (
+                                  canCreateSourcingOption &&
+                                  typedValue &&
+                                  !alreadyExists
+                                ) {
+                                  filteredOptions.push({
+                                    inputValue: typedValue,
+                                    label: `+ Add "${typedValue}"`,
+                                  });
+                                }
+
+                                return filteredOptions;
+                              }}
+                              getOptionLabel={(option) =>
+                                typeof option === "string"
+                                  ? option
+                                  : option.label || ""
+                              }
+                              renderOption={(props, option) => (
+                                <li
+                                  {...props}
+                                  key={option.inputValue || option}
+                                >
+                                  {typeof option === "string" ? (
+                                    option
+                                  ) : (
+                                    <span className="w-full px-1 py-1 text-sm font-pmedium text-[#1E3D73]">
+                                      {option.label}
+                                    </span>
+                                  )}
+                                </li>
+                              )}
+                              renderInput={(params) => (
+                                <TextField
+                                  {...params}
+                                  size="small"
+                                  label="Sourcing"
+                                  placeholder={
+                                    canCreateSourcingOption
+                                      ? "Select or Add Source"
+                                      : "Select Source"
+                                  }
+                                />
+                              )}
+                            />
+                          )}
+                        />
+                        <Controller
+                          name="currentStatus"
+                          control={control}
+                          render={({ field }) => (
+                            <TextField
+                              {...field}
+                              select
+                              size="small"
+                              label="Current Status"
+                              fullWidth
+                            >
+                              {CURRENT_STATUS_OPTIONS.map((option) => (
+                                <MenuItem key={option} value={option}>
+                                  {option}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                          )}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <div className="py-2 flex justify-between items-center gap-2">
+                          <span className="w-full font-pmedium text-gray-600 text-content">
+                            Sourcing
+                          </span>
+                          <span>:</span>
+                          <span className="w-full text-gray-500">
+                            {selectedClient?.channel || "N/A"}
+                          </span>
+                        </div>
+                        <div className="py-2 flex justify-between items-center gap-2">
+                          <span className="w-full font-pmedium text-gray-600 text-content">
+                            Current Status
+                          </span>
+                          <span>:</span>
+                          <span className="w-full text-gray-500">
+                            {selectedClient?.currentStatus || "In Progress"}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
               {/* Section: Company Details */}
@@ -902,14 +1308,24 @@ const VirtualOfficeClientDetails = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols sm:grid-cols-1 md:grid-cols-1 gap-4 p-4">
+                <div
+                  className={`grid grid-cols-1 gap-4 p-4 ${
+                    isEditing ? "lg:grid-cols-2" : ""
+                  }`}
+                >
                   {isEditing ? (
                     <>
                       <Controller
                         name="building"
                         control={control}
                         render={({ field }) => (
-                          <TextField {...field} select size="small" label="Building" fullWidth>
+                          <TextField
+                            {...field}
+                            select
+                            size="small"
+                            label="Building"
+                            fullWidth
+                          >
                             <MenuItem value="">Select a Building</MenuItem>
                             {availableBuildings.map((item) => (
                               <MenuItem key={item._id} value={item._id}>
@@ -923,7 +1339,13 @@ const VirtualOfficeClientDetails = () => {
                         name="unit"
                         control={control}
                         render={({ field }) => (
-                          <TextField {...field} select size="small" label="Unit" fullWidth>
+                          <TextField
+                            {...field}
+                            select
+                            size="small"
+                            label="Unit"
+                            fullWidth
+                          >
                             <MenuItem value="">Select a Unit</MenuItem>
                             {isUnitsLoading ? (
                               <MenuItem disabled>Loading units...</MenuItem>
@@ -935,39 +1357,82 @@ const VirtualOfficeClientDetails = () => {
                               ))
                             ) : (
                               <MenuItem disabled>
-                                {selectedBuilding ? "No units available" : "Select a building first"}
+                                {selectedBuilding
+                                  ? "No units available"
+                                  : "Select a building first"}
                               </MenuItem>
                             )}
                           </TextField>
                         )}
                       />
-                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 lg:col-span-2 lg:grid-cols-2 gap-4">
                         <Controller
                           name="securityDeposit"
                           control={control}
                           render={({ field }) => (
-                            <TextField {...field} size="small" label="Security Deposit" fullWidth />
+                            <TextField
+                              {...field}
+                              size="small"
+                              label="Security Deposit"
+                              fullWidth
+                            />
                           )}
                         />
                         <Controller
                           name="billingFrequency"
                           control={control}
                           render={({ field }) => (
-                            <TextField {...field} select size="small" label="Billing Frequency" fullWidth>
+                            <TextField
+                              {...field}
+                              select
+                              size="small"
+                              label="Billing Frequency"
+                              fullWidth
+                            >
                               <MenuItem value="Monthly">Monthly</MenuItem>
                               <MenuItem value="Yearly">Yearly</MenuItem>
                             </TextField>
                           )}
                         />
+                        <Controller
+                          name="monthlyFee"
+                          control={control}
+                          render={({ field }) => (
+                            <TextField
+                              {...field}
+                              type="number"
+                              inputProps={{ min: 0, step: "any" }}
+                              size="small"
+                              label="Monthly Fee"
+                              fullWidth
+                            />
+                          )}
+                        />
+                        <Controller
+                          name="deskRate"
+                          control={control}
+                          render={({ field }) => (
+                            <TextField
+                              {...field}
+                              type="number"
+                              inputProps={{ min: 0, step: "any" }}
+                              size="small"
+                              label="Desk Rate"
+                              fullWidth
+                            />
+                          )}
+                        />
                       </div>
                       {[
                         // "cabinDesks",
-                       // "securityDeposit",
+                        // "securityDeposit",
                         // "cabinDeskRate",
                         "openDesks",
                         "openDeskRate",
                         "totalDesks",
                         "currentRate",
+                        "brokerage",
+                        "internalLead",
                         "clientStatus",
                       ].map((fieldKey) => (
                         <Controller
@@ -976,24 +1441,49 @@ const VirtualOfficeClientDetails = () => {
                           control={control}
                           render={({ field }) =>
                             fieldKey === "clientStatus" ? (
-                              <TextField {...field} select size="small" label="Status" fullWidth>
+                              <TextField
+                                {...field}
+                                select
+                                size="small"
+                                label="Company Status"
+                                fullWidth
+                              >
                                 <MenuItem value={true}>Active</MenuItem>
                                 <MenuItem value={false}>Inactive</MenuItem>
                               </TextField>
                             ) : fieldKey === "totalDesks" ? (
-                              <TextField {...field} disabled size="small" label="No Of Desk" fullWidth />
+                              <TextField
+                                {...field}
+                                disabled
+                                size="small"
+                                label="No Of Desk"
+                                fullWidth
+                              />
+                            ) : fieldKey === "brokerage" ? (
+                              <TextField
+                                {...field}
+                                type="number"
+                                inputProps={{ min: 0 }}
+                                size="small"
+                                label="Brokerage"
+                                fullWidth
+                              />
                             ) : fieldKey === "currentRate" ? (
                               <TextField
                                 {...field}
                                 value={formatCurrency(computedCurrentRate)}
                                 disabled
                                 size="small"
-                                label="Current Rate"
+                                label="Invoice Rate"
                                 fullWidth
                               />
                             ) : (
                               <TextField
                                 {...field}
+                                disabled={
+                                  fieldKey === "openDesks" ||
+                                  fieldKey === "openDeskRate"
+                                }
                                 size="small"
                                 label={fieldKey
                                   .replace(/([A-Z])/g, " $1")
@@ -1011,26 +1501,35 @@ const VirtualOfficeClientDetails = () => {
                       "unitNo",
                       // "cabinDesks",
                       "securityDeposit",
-                       "billingFrequency",
+                      "billingFrequency",
+                      "deskRate",
+                      "monthlyFee",
                       // "cabinDeskRate",
                       "openDesks",
                       "openDeskRate",
                       "totalDesks",
                       "currentRate",
+                      "brokerage",
+                      "internalLead",
                       "clientStatus",
                     ].map((fieldKey) => (
-                      <div key={fieldKey} className="py-2 flex justify-between items-start gap-2">
+                      <div
+                        key={fieldKey}
+                        className="py-2 flex justify-between items-start gap-2"
+                      >
                         <div className="w-[100%] justify-start flex">
                           <span className="font-pmedium text-gray-600 text-content">
                             {fieldKey === "clientStatus"
-                              ? "Status"
+                              ? "Company Status"
                               : fieldKey === "totalDesks"
                                 ? "No Of Desk"
-                              : fieldKey === "currentRate"
-                                  ? "Current Rate"
-                              : fieldKey
-                                .replace(/([A-Z])/g, " $1")
-                                .replace(/^./, (str) => str.toUpperCase())}
+                                : fieldKey === "currentRate"
+                                  ? "Invoice Rate"
+                                  : fieldKey
+                                      .replace(/([A-Z])/g, " $1")
+                                      .replace(/^./, (str) =>
+                                        str.toUpperCase(),
+                                      )}
                           </span>{" "}
                         </div>
                         <div className="">
@@ -1039,24 +1538,36 @@ const VirtualOfficeClientDetails = () => {
                         <div className="w-full">
                           <span className="text-gray-500">
                             {fieldKey === "clientStatus"
-                              ? (selectedClient?.clientStatus ?? selectedClient?.isActive)
+                              ? (selectedClient?.clientStatus ??
+                                selectedClient?.isActive)
                                 ? "Active"
                                 : "Inactive"
                               : fieldKey === "currentRate"
                                 ? formatCurrency(computedCurrentRate)
-                              : fieldKey === "buildingName"
-                                ? selectedUnitDetails?.building?.buildingName ||
-                                  selectedClient?.unit?.building?.buildingName ||
-                                  selectedClient?.buildingName ||
-                                  control._defaultValues.buildingName ||
-                                  "N/A"
-                                : fieldKey === "unitNo"
-                                  ? selectedUnitDetails?.unitNo ||
-                                    selectedClient?.unit?.unitNo ||
-                                    selectedClient?.unitNo ||
-                                    control._defaultValues.unitNo ||
-                                    "N/A"
-                                  : selectedClient?.[fieldKey] || "N/A"}
+                                : fieldKey === "brokerage"
+                                  ? formatCurrency(
+                                      selectedClient?.brokerage || 0,
+                                    )
+                                  : fieldKey === "monthlyFee" ||
+                                      fieldKey === "deskRate"
+                                    ? formatCurrency(
+                                        selectedClient?.[fieldKey] ?? 0,
+                                      )
+                                    : fieldKey === "buildingName"
+                                      ? selectedUnitDetails?.building
+                                          ?.buildingName ||
+                                        selectedClient?.unit?.building
+                                          ?.buildingName ||
+                                        selectedClient?.buildingName ||
+                                        control._defaultValues.buildingName ||
+                                        "N/A"
+                                      : fieldKey === "unitNo"
+                                        ? selectedUnitDetails?.unitNo ||
+                                          selectedClient?.unit?.unitNo ||
+                                          selectedClient?.unitNo ||
+                                          control._defaultValues.unitNo ||
+                                          "N/A"
+                                        : selectedClient?.[fieldKey] || "N/A"}
                           </span>
                         </div>
                       </div>
@@ -1071,7 +1582,11 @@ const VirtualOfficeClientDetails = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols sm:grid-cols-1 md:grid-cols-1 gap-4 p-4">
+                <div
+                  className={`grid grid-cols-1 gap-4 p-4 ${
+                    isEditing ? "lg:grid-cols-2" : ""
+                  }`}
+                >
                   {/* Annual Increment */}
                   <div>
                     {isEditing ? (
@@ -1223,64 +1738,6 @@ const VirtualOfficeClientDetails = () => {
                     )}
                   </div>
 
-                  {/* Start Date */}
-                  <div>
-                    {isEditing ? (
-                      <Controller
-                        name="termStartDate"
-                        control={control}
-                        render={({ field }) =>
-                          renderDatePickerField(field, "Start Date")
-                        }
-                      />
-                    ) : (
-                      <div className="py-2 flex justify-between items-start gap-2">
-                        <div className="w-[100%] justify-start flex">
-                          <span className="font-pmedium text-gray-600 text-content">
-                            Start Date
-                          </span>{" "}
-                        </div>
-                        <div className="">
-                          <span>:</span>
-                        </div>
-                        <div className="w-full">
-                          <span className="text-gray-500">
-                            {humanDate(selectedClient?.termStartDate || selectedClient?.startDate)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* End Date */}
-                  <div>
-                    {isEditing ? (
-                      <Controller
-                        name="termEnd"
-                        control={control}
-                        render={({ field }) =>
-                          renderDatePickerField(field, "End Date")
-                        }
-                      />
-                    ) : (
-                      <div className="py-2 flex justify-between items-start gap-2">
-                        <div className="w-[100%] justify-start flex">
-                          <span className="font-pmedium text-gray-600 text-content">
-                            End Date
-                          </span>{" "}
-                        </div>
-                        <div className="">
-                          <span>:</span>
-                        </div>
-                        <div className="w-full">
-                          <span className="text-gray-500">
-                            {humanDate(selectedClient?.termEnd || selectedClient?.endDate)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
                   {/* Lock-in Period */}
                   <div>
                     {isEditing ? (
@@ -1319,14 +1776,108 @@ const VirtualOfficeClientDetails = () => {
                     )}
                   </div>
 
+                  {/* Start Date */}
+                  <div>
+                    {isEditing ? (
+                      <Controller
+                        name="termStartDate"
+                        control={control}
+                        render={({ field }) =>
+                          renderDatePickerField(
+                            field,
+                            "Start Date",
+                            false,
+                            (startDate) =>
+                              setValue("rentDate", startDate, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              }),
+                          )
+                        }
+                      />
+                    ) : (
+                      <div className="py-2 flex justify-between items-start gap-2">
+                        <div className="w-[100%] justify-start flex">
+                          <span className="font-pmedium text-gray-600 text-content">
+                            Start Date
+                          </span>{" "}
+                        </div>
+                        <div className="">
+                          <span>:</span>
+                        </div>
+                        <div className="w-full">
+                          <span className="text-gray-500">
+                            {humanDate(
+                              selectedClient?.termStartDate ||
+                                selectedClient?.startDate,
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* End Date */}
+                  <div>
+                    {isEditing ? (
+                      <Controller
+                        name="termEnd"
+                        control={control}
+                        render={({ field }) =>
+                          renderDatePickerField(field, "End Date")
+                        }
+                      />
+                    ) : (
+                      <div className="py-2 flex justify-between items-start gap-2">
+                        <div className="w-[100%] justify-start flex">
+                          <span className="font-pmedium text-gray-600 text-content">
+                            End Date
+                          </span>{" "}
+                        </div>
+                        <div className="">
+                          <span>:</span>
+                        </div>
+                        <div className="w-full">
+                          <span className="text-gray-500">
+                            {humanDate(
+                              selectedClient?.termEnd ||
+                                selectedClient?.endDate,
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Rent Date */}
                   <div>
                     {isEditing ? (
                       <Controller
                         name="rentDate"
                         control={control}
-                        render={({ field }) =>
-                          renderDatePickerField(field, "Rent Date", true)
+                        rules={{
+                          required: "Rent Date is required",
+                          validate: (rentDate) => {
+                            const startDate = getValues("termStartDate");
+
+                            if (!rentDate || !startDate) return true;
+
+                            return (
+                              !dayjs(rentDate).isBefore(
+                                dayjs(startDate),
+                                "day",
+                              ) || "Rent Date cannot be before Start Date"
+                            );
+                          },
+                        }}
+                        render={({ field, fieldState }) =>
+                          renderDatePickerField(
+                            field,
+                            "Rent Date",
+                            false,
+                            undefined,
+                            fieldState.error?.message,
+                          )
                         }
                       />
                     ) : (
@@ -1341,7 +1892,9 @@ const VirtualOfficeClientDetails = () => {
                         </div>
                         <div className="w-full">
                           <span className="text-gray-500">
-                            {humanDate(currentMonthStartDate)}
+                            {humanDate(
+                              selectedClient?.rentDate || currentMonthStartDate,
+                            )}
                           </span>
                         </div>
                       </div>
@@ -1370,7 +1923,10 @@ const VirtualOfficeClientDetails = () => {
                         </div>
                         <div className="w-full">
                           <span className="text-gray-500">
-                            {humanDate(selectedClient?.nextIncrementDate || selectedClient?.nextIncrement)}
+                            {humanDate(
+                              selectedClient?.nextIncrementDate ||
+                                selectedClient?.nextIncrement,
+                            )}
                           </span>
                         </div>
                       </div>
@@ -1442,7 +1998,11 @@ const VirtualOfficeClientDetails = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols sm:grid-cols-1 md:grid-cols-1 gap-4 p-4">
+                <div
+                  className={`grid grid-cols-1 gap-4 p-4 ${
+                    isEditing ? "lg:grid-cols-2" : ""
+                  }`}
+                >
                   {[
                     "localPocName",
                     "localPocEmail",
@@ -1450,6 +2010,9 @@ const VirtualOfficeClientDetails = () => {
                     "hoPocName",
                     "hoPocEmail",
                     "hoPocPhone",
+                    "hoPocAddress",
+                    "alternateAdminName",
+                    "alternateAdminPhone",
                   ].map((fieldKey) => (
                     <div key={fieldKey}>
                       {isEditing ? (
@@ -1459,10 +2022,19 @@ const VirtualOfficeClientDetails = () => {
                           render={({ field }) => (
                             <TextField
                               {...field}
+                              type={
+                                fieldKey === "alternateAdminPhone"
+                                  ? "tel"
+                                  : "text"
+                              }
                               size="small"
-                              label={fieldKey
-                                .replace(/([A-Z])/g, " $1")
-                                .replace(/^./, (str) => str.toUpperCase())}
+                              label={
+                                fieldKey === "alternateAdminPhone"
+                                  ? "Alternate Admin Phone Number"
+                                  : fieldKey
+                                      .replace(/([A-Z])/g, " $1")
+                                      .replace(/^./, (str) => str.toUpperCase())
+                              }
                               fullWidth
                             />
                           )}
@@ -1471,9 +2043,11 @@ const VirtualOfficeClientDetails = () => {
                         <div className="py-2 flex justify-between items-start gap-2">
                           <div className="w-[100%] justify-start flex">
                             <span className="font-pmedium text-gray-600 text-content">
-                              {fieldKey
-                                .replace(/([A-Z])/g, " $1")
-                                .replace(/^./, (str) => str.toUpperCase())}
+                              {fieldKey === "alternateAdminPhone"
+                                ? "Alternate Admin Phone Number"
+                                : fieldKey
+                                    .replace(/([A-Z])/g, " $1")
+                                    .replace(/^./, (str) => str.toUpperCase())}
                             </span>{" "}
                           </div>
                           <div className="">
@@ -1493,7 +2067,16 @@ const VirtualOfficeClientDetails = () => {
                                         ? selectedClient?.hoPoc?.email
                                         : fieldKey === "hoPocPhone"
                                           ? selectedClient?.hoPoc?.phone
-                                          : ""}
+                                          : fieldKey === "hoPocAddress"
+                                            ? selectedClient?.hoPoc?.address
+                                            : fieldKey === "alternateAdminName"
+                                              ? selectedClient?.alternateAdmin
+                                                  ?.name
+                                              : fieldKey ===
+                                                  "alternateAdminPhone"
+                                                ? selectedClient?.alternateAdmin
+                                                    ?.phone
+                                                : ""}
                             </span>
                           </div>
                         </div>

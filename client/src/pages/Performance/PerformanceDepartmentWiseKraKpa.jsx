@@ -12,10 +12,15 @@ import {
   setSelectedDepartmentName,
 } from "../../redux/slices/performanceSlice";
 import NormalBarGraph from "../../components/graphs/NormalBarGraph";
+import PerformanceChartSkeleton from "./PerformanceChartSkeleton";
 import SecondaryButton from "../../components/SecondaryButton";
 import { MdNavigateBefore, MdNavigateNext } from "react-icons/md";
 import { useMemo, useState } from "react";
-import { PERMISSIONS } from "../../constants/permissions";
+import {
+  getCurrentFiscalYear,
+  getFiscalMonthKey,
+  toIndividualKpaTask,
+} from "./kraKpaIndividualKpaAdapter";
 
 const fiscalMonths = [
   "April",
@@ -37,13 +42,26 @@ const getCurrentFiscalMonth = () => {
   return fiscalMonths[(currentMonthIndex + 9) % 12];
 };
 
+const getTodayDateKey = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
 const PerformanceDepartmentWiseKraKpa = () => {
   const axios = useAxiosPrivate();
   const { auth } = useAuth();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const modulePath = location.pathname.startsWith("/app/kra-kpa")
+    ? "/app/kra-kpa"
+    : "/app/performance";
   const clickedMonth = location.state?.month;
+  const fiscalYear = location.state?.fiscalYear || getCurrentFiscalYear();
+  const todayDateKey = getTodayDateKey();
   const [selectedMonth, setSelectedMonth] = useState(
     clickedMonth || getCurrentFiscalMonth(),
   );
@@ -53,20 +71,12 @@ const PerformanceDepartmentWiseKraKpa = () => {
       .filter(Boolean) || [];
   const roleTitles =
     auth?.user?.role?.map((role) => role?.roleTitle?.toLowerCase()) || [];
-  const isRoleEmployee = roleTitles.some((roleTitle) =>
-    roleTitle?.includes("employee"),
-  );    
-  const userPermissions = auth?.user?.permissions?.permissions || [];
-  const isEmployeeLevel =
-      isRoleEmployee ||
-    (!userPermissions.includes(PERMISSIONS.PERFORMANCE_TEAM_KRA.value) &&
-      !userPermissions.includes(PERMISSIONS.PERFORMANCE_TEAM_KPA.value));
-
+  const isHr = roleTitles.some((roleTitle) => /^hr(?:\s|$)/.test(roleTitle));
   const { isTop } = useTopDepartment({
     additionalTopUserIds: ["67b83885daad0f7bab2f1888"],
   });
 
-  const { data: fetchedDepartments = [] } = useQuery({
+  const { data: fetchedDepartments = [], isLoading: isDepartmentsLoading } = useQuery({
     queryKey: ["fetchedDepartments", selectedMonth],
     queryFn: async () => {
       const response = await axios.get("/api/performance/get-depts-tasks", {
@@ -102,7 +112,7 @@ const PerformanceDepartmentWiseKraKpa = () => {
   //   (departmentData?.teamMonthlyKPA || 0);
 
   const visibleDepartments = fetchedDepartments.filter((item) => {
-    if (isTop) return true;
+    if (isTop || isHr) return true;
     return userDepartmentIds.includes(item?.department?._id?.toString());
   });
 
@@ -111,10 +121,16 @@ const PerformanceDepartmentWiseKraKpa = () => {
     .filter(Boolean)
     .sort();
 
-  const { data: departmentWiseDepartmentKpaStats = [] } = useQuery({
+  const {
+    data: departmentWiseDepartmentKpaStats = [],
+    isLoading: isDepartmentStatsLoading,
+  } = useQuery({
     queryKey: [
       "departmentWiseDepartmentKpaStats",
+      modulePath,
       selectedMonth,
+      fiscalYear,
+      todayDateKey,
       visibleDepartmentIds,
     ],
     enabled: visibleDepartmentIds.length > 0,
@@ -125,7 +141,7 @@ const PerformanceDepartmentWiseKraKpa = () => {
           const departmentName = item?.department?.name;
           if (!departmentId || !departmentName) return null;
 
-  const [assignedResponse, completedResponse, individualAssignedResponse, teamAssignedResponse] =
+  const [assignedResponse, completedResponse, individualAssignedResponse, teamAssignedResponse, kraResponse, teamCompletedResponse] =
             await Promise.allSettled([
               axios.get(
                 `/api/performance/get-tasks?dept=${departmentId}&type=KPA&duration=Monthly`,
@@ -133,11 +149,31 @@ const PerformanceDepartmentWiseKraKpa = () => {
               axios.get(
                 `/api/performance/get-completed-tasks?dept=${departmentId}&type=KPA`,
               ),
-              axios.get(
-                `/api/performance/get-tasks?dept=${departmentId}&type=INDIVIDUALKPA&duration=Monthly`,
-              ),
+              modulePath === "/app/kra-kpa"
+                ? axios.get("/api/kra-kpa/individual-monthly-kpa", {
+                    params: {
+                      department: departmentId,
+                      month: getFiscalMonthKey(selectedMonth, fiscalYear),
+                    },
+                  })
+                : axios.get(
+                    `/api/performance/get-tasks?dept=${departmentId}&type=INDIVIDUALKPA&duration=Monthly`,
+                  ),
               axios.get(
                 `/api/performance/get-tasks?dept=${departmentId}&type=TEAMKPA&duration=Monthly`,
+              ),
+              modulePath === "/app/kra-kpa"
+                ? axios.get("/api/kra-kpa/self-kra", {
+                    params: {
+                      department: departmentId,
+                      date: todayDateKey,
+                    },
+                  })
+                : axios.get(
+                    `/api/performance/get-tasks?dept=${departmentId}&type=KRA`,
+                  ),
+              axios.get(
+                `/api/performance/get-completed-tasks?dept=${departmentId}&type=TEAMKPA`,
               ),
             ]);
 
@@ -151,17 +187,30 @@ const PerformanceDepartmentWiseKraKpa = () => {
               : [];
           const individualAssignedTasks =
             individualAssignedResponse?.status === "fulfilled"
-              ? individualAssignedResponse.value?.data || []
+              ? modulePath === "/app/kra-kpa"
+                ? (individualAssignedResponse.value?.data || []).map(toIndividualKpaTask)
+                : individualAssignedResponse.value?.data || []
               : [];
             const teamAssignedTasks =
             teamAssignedResponse?.status === "fulfilled"
               ? teamAssignedResponse.value?.data || []
               : [];    
+          const kraTasks =
+            kraResponse?.status === "fulfilled"
+              ? kraResponse.value?.data || []
+              : [];
+          const completedTeamTasks =
+            teamCompletedResponse?.status === "fulfilled"
+              ? teamCompletedResponse.value?.data || []
+              : [];
 
           const monthlyAssignedCount = assignedTasks.filter((task) =>
             isSameSelectedMonth(task?.assignedDate),
           ).length;
           const monthlyCompletedCount = completedTasks.filter((task) =>
+            isSameSelectedMonth(task?.completionDate),
+          ).length;
+          const teamMonthlyCompletedCount = completedTeamTasks.filter((task) =>
             isSameSelectedMonth(task?.completionDate),
           ).length;
           const monthlyPendingCount = assignedTasks.filter(
@@ -179,15 +228,34 @@ const PerformanceDepartmentWiseKraKpa = () => {
               isSameSelectedMonth(task?.assignedDate) &&
               task?.status !== "Completed",
           ).length;
+          const individualMonthlyCompletedCount = individualAssignedTasks.filter(
+            (task) =>
+              isSameSelectedMonth(task?.assignedDate) &&
+              task?.status === "Completed",
+          ).length;
+          const pendingKraCount = kraTasks.filter(
+            (task) =>
+              task?.status !== "Completed" &&
+              (modulePath === "/app/kra-kpa" ||
+                isSameSelectedMonth(
+                  task?.assignedDate || task?.dueDate || task?.createdAt,
+                )),
+          ).length;
 
           return {
             departmentId: departmentId?.toString(),
             departmentName,
             monthlyAssignedCount,
-            monthlyCompletedCount,
-            monthlyPendingCount,
+            monthlyCompletedCount: monthlyCompletedCount +
+              teamMonthlyCompletedCount +
+              (modulePath === "/app/kra-kpa" ? individualMonthlyCompletedCount : 0),
+            monthlyPendingCount: monthlyPendingCount +
+              (modulePath === "/app/kra-kpa"
+                ? individualMonthlyPendingCount + teamMonthlyPendingCount
+                : 0),
             individualMonthlyPendingCount,
             teamMonthlyPendingCount,
+            pendingKraCount,
           };
         }),
       );
@@ -283,12 +351,13 @@ const PerformanceDepartmentWiseKraKpa = () => {
               setSelectedDepartmentName(departmentData.department?.name),
             );
             navigate(
- `/app/performance/department-KPA/member-wise-KPA`,
+ `${modulePath}/department-KPA/member-wise-KPA`,
              //  `/app/performance/department-wise/overall-department-KPA/member-wise-KPA`,
               // `/app/performance/overall-department-kpa/member-wise-kra-kpa/${departmentData.department?.name}`,
               {
                 state: {
                   month: selectedMonth,
+                  fiscalYear,
                   selectedDepartment: departmentData.department?._id,
                   selectedDepartmentName: departmentData.department?.name,
                 },
@@ -354,12 +423,13 @@ tooltip: {
             dispatch(setSelectedDepartment(params.data.mongoId));
             dispatch(setSelectedDepartmentName(params.data.department));
             navigate(
-                            `/app/performance/department-KPA/member-wise-KPA`,
+                            `${modulePath}/department-KPA/member-wise-KPA`,
                 // `/app/performance/department-wise/overall-department-KPA/member-wise-KPA`,
               // `/app/performance/overall-department-kpa/member-wise-kra-kpa/${params.value}`,
               {
                 state: {
                   month: selectedMonth,
+                  fiscalYear,
                   selectedDepartment: params.data.mongoId,
                   selectedDepartmentName: params.data.department,
                 },
@@ -372,33 +442,17 @@ tooltip: {
         </span>
       ),
     },
-    // { headerName: "Daily KRA", field: "dailyKra" },
     {
-      headerName: "Department Monthly KPA",
-      field: "monthlyKpa",
-      hide: isEmployeeLevel,
-      width: 300,
+      headerName: "Pending KPA",
+      field: "pendingKpa",
+      width: 220,
     },
-    // { headerName: "Individual Daily KRA", field: "individualDailyKra" },
     {
-      headerName: "Individual Monthly KPA",
-      field: "individualMonthlyKpa",
-      width: 300,
-    },
-    // { headerName: "Team Daily KRA", field: "teamDailyKra", hide: isEmployeeLevel },
-    {
-      headerName: "Team Monthly KPA",
-      field: "teamMonthlyKpa",
-     hide: isEmployeeLevel,
+      headerName: "Completed KPA",
+      field: "completedKpa",
+      width: 220,
     },
   ];
-  const visibleDepartmentColumns = departmentColumns.filter((column) => {
-    if (!isEmployeeLevel) return true;
-    return (
-      column.field !== "monthlyKpa" &&
-      column.field !== "teamMonthlyKpa"
-    );
-  });
   return (
     <div className="flex flex-col gap-4">
       <WidgetSection
@@ -407,21 +461,22 @@ tooltip: {
         padding
         TitleAmountTotal={totalKpaCount}
         totalTitle="Total"
-        greenTitle="KPA "
+        greenTitle="Completed KPA "
         TitleAmountGreen={totalCompletedKpa}
-        redTitle="KPA "
+        redTitle="Pending KPA "
         TitleAmountRed={totalPendingKpa}
       >
-        <NormalBarGraph
+        {isDepartmentsLoading || isDepartmentStatsLoading ? (
+          <PerformanceChartSkeleton variant="bar" height="h-[400px]" />
+        ) : <NormalBarGraph
           data={graphData}
           options={graphOptions}
           year={false}
           height={400}
-        />
+        />}
 
-        <div className="flex justify-center items-center pb-4">
-          {/* <div className="flex items-center"> */}
-           <div className="flex items-center mt-2">
+        <div className="flex items-center justify-center pb-4 pt-2">
+          <div className="flex items-center justify-center gap-3">
             <SecondaryButton
               title={<MdNavigateBefore />}
               disabled={false}
@@ -433,8 +488,7 @@ tooltip: {
                 setSelectedMonth(fiscalMonths[prevIndex]);
               }}
             />
-            {/* <div className="text-sm min-w-[120px] text-center"> */}
-             <div className="text-primary text-content font-semibold min-w-[70px] text-center">
+            <div className="min-w-[120px] px-2 text-center text-content font-semibold text-primary">
               {selectedMonth}
             </div>
             <SecondaryButton
@@ -455,26 +509,21 @@ tooltip: {
       <PageFrame>
         <WidgetSection layout={1} padding>
           <AgTable
+              loading={isDepartmentsLoading || isDepartmentStatsLoading}
               data={visibleDepartments.map((item, index) => ({
               srNo: index + 1,
               mongoId: item.department?._id,
               department: item.department?.name,
-              monthlyKpa:
+              pendingKpa:
                 departmentMonthlyStatsById[item.department?._id?.toString()]
                   ?.monthlyPendingCount || 0,
-              individualMonthlyKpa:
-                (departmentMonthlyStatsById[item.department?._id?.toString()]
-                  ?.individualMonthlyPendingCount || 0) +
-                (departmentMonthlyStatsById[item.department?._id?.toString()]
-                  ?.teamMonthlyPendingCount || 0),
-              
-              teamMonthlyKpa:
+              completedKpa:
                 departmentMonthlyStatsById[item.department?._id?.toString()]
-                  ?.teamMonthlyPendingCount || 0,
-              //annualKpa: item.annualKPA,
+                  ?.monthlyCompletedCount || 0,
             }))}
             columns={departmentColumns}
-            tableTitle="DEPARTMENT-WISE PENDING KPA"
+            search={false}
+            tableTitle="DEPARTMENT-WISE PENDING KPA & KRA"
             hideFilter
           />
         </WidgetSection>

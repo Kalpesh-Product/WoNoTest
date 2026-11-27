@@ -73,7 +73,7 @@ const fetchCoworkingRevenueService = async ({
       .populate({
         path: "clients",
         select:
-          "clientName bookingType cabinDesks openDesks ratePerCabinDesk ratePerOpenDesk annualIncrement nextIncrement startDate endDate lockinPeriod rentDate",
+          "clientName bookingType billingFrequency clientType cabinDesks openDesks ratePerCabinDesk ratePerOpenDesk annualIncrement nextIncrement startDate endDate lockinPeriod rentDate",
       })
       .populate({
         path: "invoiceUploadedBy",
@@ -148,6 +148,8 @@ const fetchCoworkingRevenueService = async ({
           channel: useStoredRevenue
             ? item.channel || normalizeCoworkingChannel(client.bookingType)
             : client.bookingType,
+          billingFrequency: client.billingFrequency,
+          clientType: client.clientType,
           annualIncrement: useStoredRevenue
             ? item.annualIncrement ?? annualIncrement
             : annualIncrement,
@@ -235,6 +237,9 @@ const fetchCoworkingRevenueService = async ({
         clientName: clientBillingValues.clientName ?? item.clientName,
         clientInvoiceName: item.clientInvoiceName,
         channel: clientBillingValues.channel ?? item.channel,
+        billingFrequency:
+          clientBillingValues.billingFrequency ?? item.billingFrequency,
+        clientType: clientBillingValues.clientType ?? item.clientType,
         noOfDesks: clientBillingValues.noOfDesks ?? item.noOfDesks,
         deskRate: clientBillingValues.deskRate ?? item.deskRate,
         occupation: item.occupation,
@@ -444,7 +449,7 @@ const fetchMeetingRevenueReportService = async ({
       .populate({
         path: "meeting",
         select:
-          "meetingType subject agenda startTime endTime extendTime status houeskeepingStatus bookedBy receptionist client externalClient bookedRoom paymentVerification paymentStatus paymentMode paymentProof",
+          "meetingType subject agenda startDate endDate bookingSlots startTime endTime extendTime status houeskeepingStatus bookedBy receptionist client externalClient bookedRoom paymentVerification paymentStatus paymentMode paymentProof discountAmount",
         populate: [
           {
             path: "bookedBy",
@@ -697,8 +702,12 @@ const fetchMeetingRevenueReportService = async ({
       paymentMode: item.meeting?.paymentMode || item.remarks || "N/A",
       meetingTitle: item.meeting?.subject || "",
       meetingAgenda: item.meeting?.agenda || "",
+      meetingStartDate: item.meeting?.startDate || null,
+      meetingEndDate: item.meeting?.endDate || null,
+      meetingBookingSlots: item.meeting?.bookingSlots || [],
       meetingStartTime: item.meeting?.startTime || null,
       meetingEndTime: item.meeting?.endTime || null,
+      meetingExtendTime: item.meeting?.extendTime || null,
       meetingStatus: item.meeting?.status || "N/A",
       meetingTypeRaw: item.meeting?.meetingType || item.meetingType || "N/A",
       meetingHousekeepingStatus: item.meeting?.houeskeepingStatus || "N/A",

@@ -1,4 +1,3 @@
-const { bookExternalMeetingVisit } = require("../../services/bookExternalMeetingVisit");
 const { fetchMeetingReportService } = require("../../services/reports/meeting");
 const Meeting = require("../../models/meetings/Meetings");
 const User = require("../../models/hr/UserData");
@@ -30,6 +29,8 @@ const { resetMeetingCreditsIfNeeded } = require("../../utils/resetCredits");
 const ExternalVisits = require("../../models/visitor/ExternalVisits");
 const buildDateFilter = require("../../utils/dateFilter");
 const setAuditLogContext = require("../../utils/auditLogContext");
+const { getMeetingDepartments } = require("../../utils/meetingDepartments");
+const { meetingOverlapFilter, getMeetingDurationHours } = require("../../utils/meetingSlots");
 
 const getEffectiveEndTime = (meeting) => {
   const originalEndTime = new Date(meeting?.endTime);
@@ -61,8 +62,7 @@ const recalculateAndUpdatePayment = ({
   paymentMode,
   paymentStatus,
 }) => {
-  const durationInMs = getEffectiveEndTime(meeting) - meeting.startTime;
-  const durationInHours = Number((durationInMs / (1000 * 60 * 60)).toFixed(2));
+  const durationInHours = Number(getMeetingDurationHours(meeting).toFixed(2));
   const perHourCost = Number(meeting.bookedRoom?.perHourPrice || 0);
   const calculatedBaseAmount = Number(
     (durationInHours * perHourCost).toFixed(2),
@@ -217,6 +217,30 @@ const addMeetings = async (req, res, next) => {
       );
     }
 
+    if (meetingType === "External") {
+      if (!mongoose.Types.ObjectId.isValid(externalCompany)) {
+        throw new CustomError(
+          "Invalid external visitor Id provided",
+          logPath,
+          logAction,
+          logSourceKey,
+        );
+      }
+
+      const externalVisitorExists = await Visitor.exists({
+        _id: externalCompany,
+        company,
+      });
+      if (!externalVisitorExists) {
+        throw new CustomError(
+          "External visitor not found in this company",
+          logPath,
+          logAction,
+          logSourceKey,
+        );
+      }
+    }
+
     if (!mongoose.Types.ObjectId.isValid(bookedRoom)) {
       throw new CustomError(
         "Invalid Room Id provided",
@@ -357,10 +381,7 @@ const addMeetings = async (req, res, next) => {
     const conflictingMeeting = await Meeting.findOne({
       bookedRoom: roomAvailable._id,
       status: { $ne: "Cancelled" },
-      startTime: { $lt: endTimeObj },
-      $expr: {
-        $gt: [{ $ifNull: ["$extendTime", "$endTime"] }, startTimeObj],
-      },
+      ...meetingOverlapFilter(startTimeObj, endTimeObj),
     });
 
     if (conflictingMeeting) {
@@ -644,9 +665,7 @@ const addMeetings = async (req, res, next) => {
       externalParticipants: externalParticipants || [],
     });
 
-    const savedMeeting = meetingType === "External"
-      ? await bookExternalMeetingVisit(meeting, roomAvailable)
-      : await meeting.save();
+    const savedMeeting = await meeting.save();
     meetingWasSaved = true;
     // await Promise.all([
     //   meeting.save(),
@@ -780,13 +799,10 @@ const getAvaliableUsers = async (req, res, next) => {
     const meetings = await Meeting.find({
       company: req.company,
       status: { $nin: cancelledStatuses },
-      startTime: { $lt: end },
-      $expr: {
-        $gt: [{ $ifNull: ["$extendTime", "$endTime"] }, start],
-      },
+      ...meetingOverlapFilter(start, end),
     })
       .select(
-        "bookedBy clientBookedBy internalParticipants clientParticipants startTime endTime extendTime",
+        "bookedBy clientBookedBy internalParticipants clientParticipants startTime endTime extendTime bookingSlots",
       )
       .lean()
       .exec();
@@ -858,6 +874,7 @@ async function getMeetings(req, res, next) {
     const { user, company, roles, departments = [] } = req;
     const type = req.query?.type || req.type || "";
     const completed = req.query?.completed;
+    const calendar = req.query?.calendar === "true";
     const includeTotal = req.query?.includeTotal === "true";
     const includeReviews = req.query?.includeReviews === "true";
 
@@ -883,6 +900,7 @@ async function getMeetings(req, res, next) {
       company,
       type,
       completed,
+      calendar,
       includeTotal,
       includeReviews,
       page: req.query?.page,
@@ -900,6 +918,67 @@ async function getMeetings(req, res, next) {
     });
 
     return res.status(200).json(payload);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getMeetingBookingCounts(req, res, next) {
+  try {
+    const { company } = req;
+    const indiaDateParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+    }).formatToParts(new Date());
+    const currentYear = Number(
+      indiaDateParts.find((part) => part.type === "year")?.value,
+    );
+    const currentMonth = Number(
+      indiaDateParts.find((part) => part.type === "month")?.value,
+    );
+    const fiscalYearStart = currentMonth >= 4 ? currentYear : currentYear - 1;
+    const rangeStart = new Date(
+      `${fiscalYearStart}-04-01T00:00:00.000+05:30`,
+    );
+    const cutoffMonth = new Date(
+      Date.UTC(currentYear, currentMonth - 2, 1),
+    );
+    const cutoffYear = cutoffMonth.getUTCFullYear();
+    const cutoffMonthNumber = String(cutoffMonth.getUTCMonth() + 1).padStart(
+      2,
+      "0",
+    );
+    const rangeEnd = new Date(
+      `${cutoffYear}-${cutoffMonthNumber}-01T00:00:00.000+05:30`,
+    );
+    const meetingBookingQuery = {
+      company,
+      startDate: { $gte: rangeStart, $lt: rangeEnd },
+      status: "Completed",
+    };
+    const [internal, external] = await Promise.all([
+      Meeting.countDocuments({
+        ...meetingBookingQuery,
+        meetingType: "Internal",
+      }),
+      Meeting.countDocuments({
+        ...meetingBookingQuery,
+        meetingType: "External",
+      }),
+    ]);
+
+    return res.status(200).json({
+      internal,
+      external,
+      total: internal + external,
+      periodLabel: `FY ${fiscalYearStart}-${String(fiscalYearStart + 1).slice(-2)}`,
+      throughMonth: new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Kolkata",
+        month: "long",
+        year: "numeric",
+      }).format(new Date(rangeEnd.getTime() - 1)),
+    });
   } catch (error) {
     return next(error);
   }
@@ -1257,6 +1336,12 @@ const getMyMeetings = async (req, res, next) => {
             .join(" ")
         : "";
 
+      const externalBookedBy = meeting.externalBookedBy
+        ? [meeting.externalBookedBy.firstName, meeting.externalBookedBy.lastName]
+            .filter(Boolean)
+            .join(" ")
+        : "";
+
       const isReceptionist = (meeting.receptionist?.departments || []).some(
         (dept) => dept.name === "Administration",
       );
@@ -1308,9 +1393,13 @@ const getMyMeetings = async (req, res, next) => {
         isCurrentUserBooked,
         // bookedBy: bookedBy,
          bookedBy:
-          bookedBy || meeting.clientBookedBy?.employeeName || "Unknown",
+          bookedBy ||
+          externalBookedBy ||
+          meeting.clientBookedBy?.employeeName ||
+          "Unknown",
+        externalBookedBy: externalBookedBy || null,
         clientBookedBy: meeting.clientBookedBy,
-        department: meeting?.bookedBy?.departments,
+        department: getMeetingDepartments(meeting),
         roomName: meeting.bookedRoom.name,
         location: meeting.bookedRoom.location,
         client: isClient
@@ -1318,6 +1407,7 @@ const getMyMeetings = async (req, res, next) => {
           : meeting.externalClient
             ? null
             : "BIZNest",
+        clientId: meeting.client?._id || null,
         externalClient: meeting.externalClient
           ? meeting.externalClient.companyName
           : null,
@@ -1334,12 +1424,13 @@ const getMyMeetings = async (req, res, next) => {
         endDate: meeting.endDate,
         startTime: meeting.startTime,
         endTime: meeting.endTime,
+        bookingPeriod: meeting.bookingPeriod || "Day",
+        bookingSlots: meeting.bookingSlots || [],
         extendTime: meeting.extendTime,
         credits: meeting.credits,
-        duration: formatDuration(
-          meeting.startTime,
-          getEffectiveEndTime(meeting),
-        ),
+        duration: meeting.bookingSlots?.length
+          ? `${Math.round(getMeetingDurationHours(meeting) * 60)}min`
+          : formatDuration(meeting.startTime, getEffectiveEndTime(meeting)),
         meetingStatus: meeting.status,
         action: meeting.extend,
         agenda: meeting.agenda,
@@ -1750,7 +1841,7 @@ const cancelMeeting = async (req, res, next) => {
     }
 
     const meetingToCancel = await Meeting.findById(meetingId).select(
-      "status meetingType creditsUsed client clientBookedBy internalParticipants bookedBy startTime",
+      "status meetingType creditsUsed client clientBookedBy internalParticipants bookedBy startTime bookingSlots",
     );
 
     if (!meetingToCancel) {
@@ -1760,6 +1851,10 @@ const cancelMeeting = async (req, res, next) => {
         logAction,
         logSourceKey,
       );
+    }
+
+    if (meetingToCancel.bookingSlots?.length > 1) {
+      throw new CustomError("Cancellation is not available for month bookings", logPath, logAction, logSourceKey, 400);
     }
 
     if (meetingToCancel.status === "Cancelled") {
@@ -1929,6 +2024,10 @@ const extendMeeting = async (req, res, next) => {
       );
     }
 
+    if (meeting.bookingSlots?.length > 1) {
+      throw new CustomError("Extension is not available for month bookings", logPath, logAction, logSourceKey, 400);
+    }
+
     extensionLockToken = new mongoose.Types.ObjectId().toString();
     extensionLockedRoomId = meeting.bookedRoom._id;
     const lockNow = new Date();
@@ -1998,13 +2097,7 @@ const extendMeeting = async (req, res, next) => {
     const conflictingMeeting = await Meeting.findOne({
       bookedRoom: meeting.bookedRoom._id,
       status: { $ne: "Cancelled" },
-      startTime: { $lt: normalizedNewEndTime },
-      $expr: {
-        $gt: [
-          { $ifNull: ["$extendTime", "$endTime"] },
-          currentEffectiveEndTime,
-        ],
-      },
+      ...meetingOverlapFilter(currentEffectiveEndTime, normalizedNewEndTime),
       _id: { $ne: meetingId },
     });
     if (conflictingMeeting) {
@@ -2233,18 +2326,15 @@ const getSingleRoomMeetings = async (req, res, next) => {
       return res.status(400).json({ message: "Invalid room Id provided" });
     }
 
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
-
     const meetings = await Meeting.find({
       bookedRoom: roomId,
-      $or: [
-        { startDate: { $lte: endOfDay }, endDate: { $gte: startOfDay } },
-        { startDate: { $gt: endOfDay } },
-      ],
+      company: req.company,
+      $expr: {
+        $gte: [
+          { $max: ["$endTime", "$extendTime"] },
+          new Date(Date.now() - 24 * 60 * 60 * 1000),
+        ],
+      },
     }).populate("bookedRoom", "_id name status description seats");
 
     // No date formatting here
@@ -2588,6 +2678,10 @@ const updateMeetingStatus = async (req, res, next) => {
     });
   }
 
+  if (status === "Completed" && meeting.bookingSlots?.length > 1 && currDate < meeting.endTime) {
+    return res.status(400).json({ message: "A month booking can be completed only after its final slot ends" });
+  }
+
   // if (status === "Completed" && currDate < getEffectiveEndTime(meeting)) {
   //   return res.status(400).json({
   //     message: "Meeting cannot be marked completed before its end time",
@@ -2766,6 +2860,10 @@ const updateMeetingDetails = async (req, res, next) => {
       return res.status(404).json({ message: "Meeting not found" });
     }
 
+    if (meeting.bookingSlots?.length > 1) {
+      return res.status(400).json({ message: "Editing is not available for month bookings" });
+    }
+
     const isClient = !!meeting.clientBookedBy;
     const isExternal = !!meeting.externalBookedBy;
     const BookingCompanyModel = isClient
@@ -2892,10 +2990,7 @@ const updateMeetingDetails = async (req, res, next) => {
       _id: { $ne: meetingId },
       bookedRoom: meeting.bookedRoom._id,
       status: { $ne: "Cancelled" },
-      startTime: { $lt: endTimeObj },
-      $expr: {
-        $gt: [{ $ifNull: ["$extendTime", "$endTime"] }, startTimeObj],
-      },
+      ...meetingOverlapFilter(startTimeObj, endTimeObj),
     });
 
     if (conflictingMeeting) {
@@ -3002,6 +3097,9 @@ const updateMeetingDetails = async (req, res, next) => {
     const creditDifference = Number(
       (newCreditsUsed - oldCreditsUsed).toFixed(2),
     );
+    const hasMeetingTimingChanged =
+      startTimeObj.getTime() !== meetingStartTime.getTime() ||
+      endTimeObj.getTime() !== meetingEndTime.getTime();
 
     const isCreditApplicable = !isExternal;
 
@@ -3092,8 +3190,8 @@ const updateMeetingDetails = async (req, res, next) => {
           }
         : {}),
       startTime: startTimeObj,
-      endTime: endTimeObj,
-      extendTime: null,
+      endTime: hasMeetingTimingChanged ? endTimeObj : meeting.endTime,
+      extendTime: hasMeetingTimingChanged ? null : meeting.extendTime || null,
       // creditsUsed: externalParticipants ? newCreditsUsed : 0,
       creditsUsed: isExternal ? 0 : newCreditsUsed,
       internalParticipants: internalUsers,
@@ -3182,6 +3280,7 @@ const updateMeetingDetails = async (req, res, next) => {
 module.exports = {
   addMeetings,
   getMeetings,
+  getMeetingBookingCounts,
   getMyMeetings,
   deleteMyMeeting,
   extendMeeting,

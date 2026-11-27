@@ -1,13 +1,14 @@
 import React, { useState } from "react";
 import WidgetSection from "../../components/WidgetSection";
 import TicketCard from "../../components/TicketCard";
-import { CircularProgress, Tab, Tabs } from "@mui/material";
+import { Tab, Tabs } from "@mui/material";
 import RecievedTickets from "./Tables/RecievedTickets";
 import AcceptedTickets from "./Tables/AcceptedTickets";
 import SupportTickets from "./Tables/SupportTickets";
 import EscalatedTickets from "./Tables/EscalatedTickets";
 import ClosedTickets from "./Tables/ClosedTickets";
 import AssignedTickets from "./Tables/AssignedTickets";
+import RejectedTickets from "./Tables/RejectedTickets";
 import { useQuery } from "@tanstack/react-query";
 import useAuth from "../../hooks/useAuth";
 import useAxiosPrivate from "../../hooks/useAxiosPrivate";
@@ -31,7 +32,7 @@ const ManageTickets = () => {
       : "Personal";
 
   const isAdmin = auth.user?.role?.some((item) =>
-     item.roleTitle?.trim().endsWith("Admin"),
+    item.roleTitle?.trim().endsWith("Admin"),
   );
 
   const canViewEscalatedTickets = userPermissions.includes(
@@ -41,11 +42,11 @@ const ManageTickets = () => {
     PERMISSIONS.TICKETS_SUPPORT_TICKETS.value,
   );
 
-   const { data: companyDepartments = [] } = useQuery({
+  const { data: companyDepartments = [] } = useQuery({
     queryKey: ["ticket-company-departments"],
     queryFn: async () => {
       const response = await axios.get(
-        "api/company/get-company-data?field=selectedDepartments",
+        "/api/company/get-company-data?field=selectedDepartments",
       );
       return response.data?.selectedDepartments || [];
     },
@@ -59,13 +60,16 @@ const ManageTickets = () => {
     selectedDepartmentDetails?.name?.trim().toLowerCase() === "tech";
 
   const { data: ticketsData = [], isLoading } = useQuery({
-    queryKey: ["tickets-data"],
+    queryKey: ["tickets-data", selectedDepartment],
     queryFn: async () => {
       const response = await axios.get(
         `/api/tickets/department-tickets/${selectedDepartment}`,
       );
       return response.data;
     },
+    enabled: Boolean(selectedDepartment),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const { data: supportTicketsData = [], isLoading: isSupportLoading } =
@@ -77,12 +81,14 @@ const ManageTickets = () => {
         );
         return response.data;
       },
+      enabled: Boolean(selectedDepartment),
+      staleTime: 0,
+      refetchOnMount: "always",
     });
 
   const ticketsFilteredData = {
     openTickets: ticketsData.filter((item) => item.status === "Open").length,
-    recievedTickets: ticketsData.filter((item) => item.status !== "Escalated")
-      .length,
+    totalTickets: ticketsData.length,
     closedTickets: ticketsData.filter((item) => item.status === "Closed")
       .length,
     pendingTickets: ticketsData.filter((item) => item.status === "Pending")
@@ -105,6 +111,8 @@ const ManageTickets = () => {
       }).length,
     escalatedTickets: ticketsData.filter((item) => item.status === "Escalated")
       .length,
+    rejectedTickets: ticketsData.filter((item) => item.status === "Rejected")
+      .length,
     supportTickets: supportTicketsData.length,
   };
 
@@ -115,15 +123,16 @@ const ManageTickets = () => {
         <WidgetSection
           key="department"
           border
-          layout={3}
+          layout={4}
           title={"Department received Tickets :"}
           titleDataColor={"red"}
-          TitleAmount={String(ticketsFilteredData.recievedTickets).padStart(
+          TitleAmount={String(ticketsFilteredData.totalTickets).padStart(
             2,
             "0",
           )}
         >
           <TicketCard
+            loading={isLoading || isSupportLoading}
             title={"Open"}
             titleColor={"#1E3D73"}
             data={ticketsFilteredData.openTickets}
@@ -131,6 +140,7 @@ const ManageTickets = () => {
             fontFamily={"Poppins-Bold"}
           />
           <TicketCard
+            loading={isLoading || isSupportLoading}
             title={"In-Progress"}
             titleColor={"#1E3D73"}
             data={ticketsFilteredData.inProgressTickets}
@@ -138,10 +148,19 @@ const ManageTickets = () => {
             fontFamily={"Poppins-Bold"}
           />
           <TicketCard
+            loading={isLoading || isSupportLoading}
             title={"Closed"}
             titleColor={"#1E3D73"}
             data={ticketsFilteredData.closedTickets}
             fontColor={"#52CE71"}
+            fontFamily={"Poppins-Bold"}
+          />
+          <TicketCard
+            loading={isLoading || isSupportLoading}
+            title={"Rejected"}
+            titleColor={"#1E3D73"}
+            data={ticketsFilteredData.rejectedTickets}
+            fontColor={"#E76A52"}
             fontFamily={"Poppins-Bold"}
           />
         </WidgetSection>,
@@ -157,6 +176,7 @@ const ManageTickets = () => {
           )}
         >
           <TicketCard
+            loading={isLoading || isSupportLoading}
             title={"Accepted Tickets"}
             data={ticketsFilteredData.acceptedTickets}
             fontColor={"#1E3D73"}
@@ -164,6 +184,7 @@ const ManageTickets = () => {
             titleColor={"#1E3D73"}
           />
           <TicketCard
+            loading={isLoading || isSupportLoading}
             title={"Assigned Tickets"}
             data={ticketsFilteredData.assignedTickets}
             fontColor={"#1E3D73"}
@@ -172,6 +193,7 @@ const ManageTickets = () => {
           />
           {canViewEscalatedTickets ? (
             <TicketCard
+              loading={isLoading || isSupportLoading}
               title={"Escalated Tickets"}
               data={ticketsFilteredData.escalatedTickets}
               fontColor={"#1E3D73"}
@@ -181,6 +203,7 @@ const ManageTickets = () => {
           ) : (
             canViewSupportTickets && (
               <TicketCard
+                loading={isLoading || isSupportLoading}
                 title={"Support Tickets"}
                 data={ticketsFilteredData.supportTickets}
                 fontColor={"#1E3D73"}
@@ -272,6 +295,17 @@ const ManageTickets = () => {
         />
       ),
     },
+    {
+      label: "Rejected Tickets",
+      subLabel: ticketLabel,
+      permission: PERMISSIONS.TICKETS_REJECTED_TICKETS.value,
+      component: (
+        <RejectedTickets
+          departmentId={selectedDepartment}
+          title="Rejected Tickets"
+        />
+      ),
+    },
   ];
   const visibleTabs = tabItems.filter((tab) => {
     // If there's no permission required, show it to all
@@ -283,21 +317,15 @@ const ManageTickets = () => {
   return (
     <div>
       {/* Widgets */}
-      {!isLoading && !isSupportLoading ? (
-        <div>
-          {widgets.map((widget, index) => (
-            <div key={index}>
-              <WidgetSection layout={widget.layout}>
-                {widget.widgets}
-              </WidgetSection>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="h-72 flex justify-center items-center">
-          <CircularProgress />
-        </div>
-      )}
+      <div>
+        {widgets.map((widget, index) => (
+          <div key={index}>
+            <WidgetSection layout={widget.layout}>
+              {widget.widgets}
+            </WidgetSection>
+          </div>
+        ))}
+      </div>
 
       {/* Tabs */}
       {/* Tabs or Fallback */}

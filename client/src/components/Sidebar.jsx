@@ -20,6 +20,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { useSidebar } from "../context/SideBarContext";
 import { MdHome } from "react-icons/md";
 import { RiAdminFill } from "react-icons/ri";
+import { PiHandCoinsFill } from "react-icons/pi";
 import { TbCashRegister } from "react-icons/tb";
 import { FaUserTie } from "react-icons/fa6";
 import { MdMeetingRoom } from "react-icons/md";
@@ -33,7 +34,9 @@ import { GrDocumentPerformance } from "react-icons/gr";
 import { FaClipboardUser } from "react-icons/fa6";
 import { IoPrintOutline } from "react-icons/io5";
 import { RiStockLine } from "react-icons/ri";
+import { FiLogOut } from "react-icons/fi";
 import useAuth from "../hooks/useAuth";
+import useLogout from "../hooks/useLogout";
 import { PERMISSIONS } from "../constants/permissions";
 
 const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
@@ -42,7 +45,16 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [expandedModule, setExpandedModule] = useState(0);
+  const [expandedMenuItems, setExpandedMenuItems] = useState(() =>
+    (location.pathname === "/app/dashboard/sales-dashboard" ||
+      location.pathname.startsWith("/app/dashboard/sales-dashboard/") ||
+      location.pathname === "/app/dashboard/sales-dashboard1" ||
+      location.pathname.startsWith("/app/dashboard/sales-dashboard1/"))
+      ? ["Sales Dashboard"]
+      : [],
+  );
   const { auth } = useAuth();
+  const logout = useLogout();
 
   // const allowedVisitorDeptIds = [
   //   "6798bae6e469e809084e24a4",
@@ -97,6 +109,12 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
       route: "performance",
       permission: PERMISSIONS.SIDEBAR_PERFORMANCE.value,
     },
+    {
+      name: "KRA & KPA",
+      icon: <GrDocumentPerformance />,
+      route: "kra-kpa",
+      permission: PERMISSIONS.KRAKPA_MODULE_ACCESS.value,
+    },
 
     {
       name: "Visitors",
@@ -144,8 +162,11 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
       route: "notifications",
       permission: PERMISSIONS.SIDEBAR_NOTIFICATIONS.value,
     },
+  ].filter((item) => canAccessSidebarItem(item.permission));
+
+  const accountItems = [
     {
-      name: "Profile",
+      name: "Account Profile",
       icon: <FaUserTie />,
       route: "profile",
       permission: PERMISSIONS.SIDEBAR_PROFILE.value,
@@ -162,7 +183,7 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
      {
       name: "Logs",
       icon: <FaClipboardUser />,
-      route: "secret-logs",
+      route: "logs",
       permission: PERMISSIONS.SIDEBAR_LOGS.value,
     },
   ].filter((item) => canAccessSidebarItem(item.permission));
@@ -183,6 +204,14 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
           icon: <RiStockLine />,
           permission: PERMISSIONS.SIDEBAR_INVESTOR_DASHBOARD.value,
         },
+         {
+          id: 12,
+          title: "Finance Dashboard",
+          codeName: "Finance1",
+          route: "/app/dashboard/finance-dashboard1",
+          icon: <PiHandCoinsFill />,
+          permission: PERMISSIONS.SIDEBAR_FINANCE_DASHBOARD1.value,
+        },
         {
           id: 4,
           title: "Finance Dashboard",
@@ -191,6 +220,7 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
           icon: <TbCashRegister />,
           permission: PERMISSIONS.SIDEBAR_FINANCE_DASHBOARD.value,
         },
+       
         {
           id: 5,
           title: "Sales Dashboard",
@@ -198,6 +228,51 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
           icon: <FaChartLine />,
           route: "/app/dashboard/sales-dashboard",
           permission: PERMISSIONS.SIDEBAR_SALES_DASHBOARD.value,
+          submenus: [
+            {
+              id: 57,
+              title: "Sales Dashboard",
+              route: "/app/dashboard/sales-dashboard1",
+              permission: PERMISSIONS.SALES_DASHBOARD1_ACCESS.value,
+            },
+            {
+              id: 51,
+              title: "Virtual Office",
+              route: "/app/dashboard/sales-dashboard/virtual-office",
+              permission: PERMISSIONS.SALES_VERTICAL_VIRTUAL_OFFICE.value,
+            },
+            {
+              id: 52,
+              title: "Meeting Room",
+              route: "/app/dashboard/sales-dashboard/meeting-room",
+              permission: PERMISSIONS.SALES_VERTICAL_MEETING_ROOM.value,
+            },
+            {
+              id: 56,
+              title: "Day Pass",
+              route: "/app/dashboard/sales-dashboard/day-pass",
+              permission: PERMISSIONS.SALES_VERTICAL_DAY_PASS.value,
+            },
+            {
+              id: 54,
+              title: "Workation",
+              route: "/app/dashboard/sales-dashboard/workation",
+              permission: PERMISSIONS.SALES_VERTICAL_WORKATION.value,
+            },
+            {
+              id: 55,
+              title: "Alternate Channel",
+              route: "/app/dashboard/sales-dashboard/alternate-channel",
+              permission:
+                PERMISSIONS.SALES_VERTICAL_ALTERNATE_CHANNEL.value,
+            },
+            {
+              id: 53,
+              title: "Co-Working",
+              route: "/app/dashboard/sales-dashboard/co-working",
+              permission: PERMISSIONS.SALES_VERTICAL_COWORKING.value,
+            },
+          ],
         },
         {
           id: 3,
@@ -263,37 +338,131 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
     },
   ];
 
-  const filteredModules = defaultModules
-    .map((module) => {
-      const filteredSubmenus = module.submenus.filter((submenu) =>
-        canAccessSidebarItem(submenu.permission),
-      );
+  const filterMenuTree = (items) =>
+    items
+      .map((item) => {
+        const filteredSubmenus = item.submenus
+          ? filterMenuTree(item.submenus)
+          : [];
+        const hasModulePermission = canAccessSidebarItem(item.permission);
 
-      const hasModulePermission = canAccessSidebarItem(module.permission);
+        if (
+          (!hasModulePermission && filteredSubmenus.length === 0) ||
+          (item.requireOwnPermission && !hasModulePermission)
+        ) {
+          return null;
+        }
 
-      if (!hasModulePermission && filteredSubmenus.length === 0) {
-        return null;
-      }
+        return {
+          ...item,
+          hasModulePermission,
+          ...(item.submenus ? { submenus: filteredSubmenus } : {}),
+        };
+      })
+      .filter(Boolean);
 
-      return {
-        ...module,
-        hasModulePermission,
-        submenus: filteredSubmenus,
-      };
-    })
-    .filter(Boolean);
+  const filteredModules = filterMenuTree(defaultModules);
 
   const handleMenuOpen = (item) => {
-    navigate(item.route);
+    navigate(item.route, { flushSync: true });
     if (onCloseDrawer) onCloseDrawer(); // 🔁 Close drawer on menu click
+  };
+
+  const handleSignOut = async () => {
+    if (onCloseDrawer) onCloseDrawer();
+    await logout();
   };
 
   const toggleModule = (index) => {
     setExpandedModule((prev) => (prev === index ? null : index));
   };
 
-  const isActive = (path) => location.pathname.startsWith(`${path}`);
+  const isActive = (path) => (location.pathname === path || location.pathname.startsWith(`${path}/`));
   const isAppsActive = (path) => location.pathname.startsWith(`/app/${path}`);
+
+  const toggleMenuItem = (menuKey) => {
+    setExpandedMenuItems((currentItems) =>
+      currentItems.includes(menuKey)
+        ? currentItems.filter((item) => item !== menuKey)
+        : [...currentItems, menuKey],
+    );
+  };
+
+  const renderNestedMenus = (items, parentKey = "", depth = 0) =>
+    items.map((item) => {
+      const menuKey = parentKey ? `${parentKey}/${item.title}` : item.title;
+      const hasChildren = Boolean(item.submenus?.length);
+      const isExpanded = expandedMenuItems.includes(menuKey);
+      const canNavigate = Boolean(item.route);
+
+      return (
+        <div key={item.id || menuKey}>
+          <div
+            role={hasChildren ? "button" : undefined}
+            aria-expanded={hasChildren ? isExpanded : undefined}
+            className={`${
+              hasChildren || canNavigate ? "cursor-pointer" : "cursor-default"
+            } py-2.5 text-gray-500 transition-all duration-100 hover:text-[#1E3D73]`}
+            onClick={() =>
+              canNavigate
+                ? handleMenuOpen(item)
+                : hasChildren
+                  ? toggleMenuItem(menuKey)
+                  : undefined
+            }
+          >
+            <div
+              className={`flex items-center ${
+                isSidebarOpen ? "justify-start" : "justify-center"
+              }`}
+              style={isSidebarOpen ? { paddingLeft: `${depth * 16}px` } : undefined}
+            >
+              <div className="flex w-8 items-center justify-center text-sm">
+                {item.icon || <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+              </div>
+              {isSidebarOpen && (
+                <>
+                  <span className="flex-1 pl-4 text-sm">{item.title}</span>
+                  {hasChildren && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${isExpanded ? "Collapse" : "Expand"} ${item.title}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleMenuItem(menuKey);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          toggleMenuItem(menuKey);
+                        }
+                      }}
+                      className={`mr-3 transition-transform duration-300 ${
+                        isExpanded ? "rotate-180" : "rotate-0"
+                      }`}
+                    >
+                      <FaAngleDown />
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          {hasChildren && (
+            <div
+              className={`overflow-hidden transition-[max-height] duration-300 ease-in-out ${
+                isExpanded ? "max-h-96" : "max-h-0"
+              }`}
+            >
+              {renderNestedMenus(item.submenus, menuKey, depth + 1)}
+            </div>
+          )}
+        </div>
+      );
+    });
 
   return (
     <div className={`flex flex-col px-2  bg-gray`}>
@@ -323,7 +492,7 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
                       }`}
                     onClick={() => {
                       if (module.hasModulePermission) {
-                        navigate(module.route);
+                        navigate(module.route, { flushSync: true });
                       } else if (module.submenus?.length) {
                         toggleModule(index);
                       }
@@ -357,41 +526,11 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
                     )}
                   </div>
                   <div
-                    className={`overflow-hidden transition-[max-height] duration-300 ease-in-out ${expandedModule === index ? "max-h-[500px]" : "max-h-0"
+                    className={`overflow-hidden transition-[max-height] duration-300 ease-in-out ${expandedModule === index ? "max-h-[1200px]" : "max-h-0"
                       }`}
                   >
                     {module.submenus && (
-                      <div>
-                        {module.submenus.map((submenu, idx) => (
-                          <div
-                            key={idx}
-                            className={`cursor-pointer  hover:text-[#1E3D73] transition-all duration-100 ${isActive(submenu.route)
-                              ? "text-[#1E3D73]"
-                              : "text-gray-500"
-                              }  py-3`}
-                            onClick={() => handleMenuOpen(submenu)}
-                          >
-                            <div
-                              className={`flex items-center ${isSidebarOpen
-                                ? "justify-start"
-                                : "justify-center"
-                                }`}
-                            >
-                              <div
-                                className={`flex justify-center  items-center w-8 ${isSidebarOpen ? "text-sm" : "text-sm"
-                                  }`}
-                              >
-                                {submenu.icon}
-                              </div>
-                              {isSidebarOpen && (
-                                <span className="pl-4 text-sm">
-                                  {submenu.title}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <div>{renderNestedMenus(module.submenus)}</div>
                     )}
                   </div>
                 </div>
@@ -484,6 +623,46 @@ const Sidebar = ({ drawerOpen, onCloseDrawer }) => {
                 ))}
               </div>
             )}
+            {/* account */}
+            <div className="pt-2 flex flex-col gap-2 w-full">
+              <SeperatorUnderline title={"Account"} />
+              {accountItems.map((item, index) => (
+                <div
+                  key={index}
+                  onClick={() => handleMenuOpen(item)}
+                  className={`cursor-pointer hover:text-primary transition-all duration-100 ${isAppsActive(item.route)
+                    ? "text-primary bg-gray-200 rounded-md"
+                    : "text-gray-500"
+                    } flex ${isSidebarOpen ? "" : "justify-center"
+                    } items-center py-0`}
+                >
+                  <div
+                    className={`flex justify-center items-center w-9 h-9 ${isAppsActive(item.route)
+                      ? "bg-primary text-white rounded-md"
+                      : ""
+                      } text-sm`}
+                  >
+                    {item.icon}
+                  </div>
+                  {isSidebarOpen && (
+                    <span className="pl-5 text-sm">{item.name}</span>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className={`flex items-center py-0 text-red-500 hover:text-red-600 transition-all duration-100 ${isSidebarOpen ? "" : "justify-center"
+                  }`}
+              >
+                <span className="flex justify-center items-center w-9 h-9 text-sm">
+                  <FiLogOut />
+                </span>
+                {isSidebarOpen && (
+                  <span className="pl-5 text-sm">Sign Out</span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </div>

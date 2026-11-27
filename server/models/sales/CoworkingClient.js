@@ -18,6 +18,29 @@ const meetingCreditBalanceHistorySchema = new mongoose.Schema(
   { _id: false },
 );
 
+const clientUpdateHistorySchema = new mongoose.Schema(
+  {
+    snapshot: {
+      type: mongoose.Schema.Types.Mixed,
+      required: true,
+    },
+    action: {
+      type: String,
+      default: "Client details updated",
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "UserData",
+      default: null,
+    },
+    updatedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: true },
+);
+
 const clientSchema = new mongoose.Schema(
   {
     company: {
@@ -73,6 +96,15 @@ const clientSchema = new mongoose.Schema(
     hoState: {
       type: String,
     },
+    channel: {
+      type: String,
+      trim: true,
+    },
+    currentStatus: {
+      type: String,
+      enum: ["In Progress", "Yet to start", "On Hold"],
+      default: "In Progress",
+    },
     building: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Building",
@@ -121,6 +153,10 @@ const clientSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    updateHistory: {
+      type: [clientUpdateHistorySchema],
+      default: [],
+    },
 
     startDate: {
       type: Date,
@@ -158,6 +194,25 @@ const clientSchema = new mongoose.Schema(
         { _id: false, timestamps: true },
       ),
     ],
+    clientAgreementStatus: {
+      isDeleted: {
+        type: Boolean,
+        default: false,
+      },
+      permanentlyDeleted: {
+        type: Boolean,
+        default: false,
+      },
+      deletedAt: {
+        type: Date,
+        default: null,
+      },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
+      },
+    },
     // rentDate: { type: Date },
     // rentDate: { type: String },
     rentDate: {

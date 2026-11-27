@@ -1,9 +1,11 @@
+import { useFinanceNavigate as useNavigate } from "../financeDashboard1";
 import { inrFormat } from "../../../../utils/currencyFormat";
+import { isDayPassRevenue } from "../../../../utils/dayPassRevenue";
 import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { CircularProgress } from "@mui/material";
+
+import FinanceLoadingSkeleton from "../FinanceLoadingSkeleton";
 import WidgetTable from "../../../../components/Tables/WidgetTable";
 import FyBarGraphPercentage from "../../../../components/graphs/FyBarGraphPercentage";
 import dayjs from "dayjs";
@@ -13,10 +15,22 @@ const FINANCE_REVENUE_BASE_PATH =
 
 const VERTICAL_ROUTE_MAP = {
   Meeting: "meetings",
+  "Day Pass": "day-pass",
   "Alternate Revenue": "alt-revenue",
   "Virtual Office": "virtual-office",
   Workation: "workation",
   Coworking: "co-working",
+  "Flexy Desk": "flexible-desk-clients",
+};
+
+const REVENUE_SERIES_COLORS = {
+  Coworking: "#1E3D73",
+  "Flexy Desk": "#0077B6",
+  Meeting: "#2196F3",
+  "Day Pass": "#F59E0B",
+  "Virtual Office": "#11daf5",
+  Workation: "#54C4A7",
+  "Alternate Revenue": "#1976D2",
 };
 
 const getNormalizedPaymentStatus = (value) => {
@@ -35,6 +49,37 @@ const getNumericAmount = (value) => {
 
 const isMeetingFinancePaid = (item) =>
   getNormalizedPaymentStatus(item?.financeStatus) === "verified";
+
+const isFlexyDeskRevenue = (item) => {
+  const clientType = String(
+    item?.clientType ||
+      item?.clients?.clientType ||
+      item?.client?.clientType ||
+      ""
+  )
+    .trim()
+    .toLowerCase();
+
+  if (clientType === "annual client") return false;
+  if (
+    ["flexy desk client", "flexi desk client", "flexible desk client"].includes(
+      clientType
+    )
+  ) {
+    return true;
+  }
+
+  return (
+    String(
+      item?.billingFrequency ||
+        item?.clients?.billingFrequency ||
+        item?.client?.billingFrequency ||
+        ""
+    )
+      .trim()
+      .toLowerCase() === "monthly"
+  );
+};
 
 const isBeforeVirtualOfficeUploadLogicStart = (value) => {
   const date = dayjs(value);
@@ -94,7 +139,7 @@ const getRevenueSummaryForDateRange = (data, dateRange) => {
   );
 };
 
-const IncomeDetails = () => {
+const IncomeDetails = ({ revenueBasePath = FINANCE_REVENUE_BASE_PATH }) => {
   const axios = useAxiosPrivate();
   const navigate = useNavigate();
 
@@ -117,12 +162,17 @@ const IncomeDetails = () => {
     const flatten = [];
 
     simpleRevenue.meetingRevenue?.forEach((item) => {
+      const isDayPass = isDayPassRevenue(item);
+      const isPaid = getNormalizedPaymentStatus(item.status) === "paid";
+
       flatten.push({
-        vertical: "Meeting",
+        vertical: isDayPass ? "Day Pass" : "Meeting",
         revenue: getNumericAmount(item.taxable),
         date: item.date,
-        // normalizedStatus: getNormalizedPaymentStatus(item.status),
-         normalizedStatus: isMeetingFinancePaid(item) ? "paid" : "unpaid",
+        normalizedStatus:
+          isMeetingFinancePaid(item) && (!isDayPass || isPaid)
+            ? "paid"
+            : "unpaid",
       });
     });
 
@@ -157,7 +207,7 @@ const IncomeDetails = () => {
 
     simpleRevenue.coworkingRevenues?.forEach((item) => {
       flatten.push({
-        vertical: "Coworking",
+        vertical: isFlexyDeskRevenue(item) ? "Flexy Desk" : "Coworking",
         revenue: getNumericAmount(item.revenue),
         date: item.rentDate,
         normalizedStatus: getNormalizedPaymentStatus(item.rentStatus),
@@ -179,7 +229,7 @@ const IncomeDetails = () => {
     const targetPath = VERTICAL_ROUTE_MAP[vertical];
     if (!targetPath) return;
 
-    navigate(`${FINANCE_REVENUE_BASE_PATH}/${targetPath}`, {
+    navigate(`${revenueBasePath}/${targetPath}`, {
       state: { selectedVertical: vertical },
     });
   };
@@ -195,7 +245,14 @@ const IncomeDetails = () => {
       <button
         type="button"
         className={clickableCellClass}
-        onClick={() => handleVerticalNavigation(vertical)}
+        onMouseDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          handleVerticalNavigation(vertical);
+        }}
         aria-label={`Open ${vertical} income details`}
       >
         {params.value}
@@ -208,47 +265,56 @@ const IncomeDetails = () => {
   const tooltipBuilder = ({ monthLabel, rawDataMap, w, dataPointIndex }) => {
     const tooltipRows = [
       { label: "Co-Working", seriesName: "Coworking" },
-      { label: "Meetings", seriesName: "Meeting" },
+      { label: "Flexy Desk", seriesName: "Flexy Desk" },
       { label: "Virtual Office", seriesName: "Virtual Office" },
+      { label: "Meetings", seriesName: "Meeting" },
+      { label: "Day Pass", seriesName: "Day Pass" },
       { label: "Workation", seriesName: "Workation" },
       { label: "Alt Revenues", seriesName: "Alternate Revenue" },
-    ];
-    let total = 0;
-
+    ].map(({ label, seriesName }) => {
+      const seriesIndex = w.globals.seriesNames.indexOf(seriesName);
+      return {
+        label,
+        color:
+          seriesIndex >= 0
+            ? w.globals.colors[seriesIndex]
+            : REVENUE_SERIES_COLORS[seriesName] || "#6B7280",
+        value: rawDataMap?.[seriesName]?.[dataPointIndex] ?? 0,
+      };
+    });
+    const total = tooltipRows.reduce((sum, row) => sum + row.value, 0);
+    const formatShare = (value) => {
+      if (total <= 0 || value <= 0) return "0%";
+      const percentage = (value / total) * 100;
+      return `${Number(percentage.toFixed(2))}%`;
+    };
     const rowsHtml = tooltipRows
-      .map(({ label, seriesName }) => {
-        const seriesIndex = w.globals.seriesNames.indexOf(seriesName);
-        const color =
-          seriesIndex >= 0 ? w.globals.colors[seriesIndex] : "#6B7280";
-        const value = rawDataMap?.[seriesName]?.[dataPointIndex] ?? 0;
-        total += value;
-
-        return `
-          <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
-            <span style="height:10px; width:10px; flex:none; border-radius:50%; background-color:${color}; display:inline-block;"></span>
-            <div style="display:flex; justify-content:space-between; width:100%; gap:24px;">
-              <span>${label}</span>
-              <span>INR ${inrFormat(value)}</span>
-            </div>
-          </div>`;
-      })
+      .map(({ label, color, value }) => `
+        <div style="display:flex; align-items:center; gap:8px; padding:4px 10px; white-space:nowrap;">
+          <span style="width:11px; height:11px; flex:none; border-radius:50%; background:${color};"></span>
+          <span>${formatShare(value)} = ${label} =</span>
+          <strong>INR ${inrFormat(value)}</strong>
+        </div>`)
       .join("");
 
     return `
-      <div style="padding:10px; width:300px;">
-        <div class="apexcharts-tooltip-title" style="margin-bottom:8px; font-weight:bold;">${monthLabel}</div>
-        ${rowsHtml}
-        <hr style="margin-top:6px;" />
-        <div style="text-align:right; font-weight:600;">Total: INR ${inrFormat(total)}</div>
+      <div style="overflow:hidden; border:1px solid #e5e7eb; border-radius:6px; background:#fff; box-shadow:0 4px 12px #0002; color:#1f2937; font-size:13px;">
+        <div style="background:#eef0f2; padding:8px 10px;">${monthLabel}</div>
+        <div style="padding:7px 0 9px;">
+          ${rowsHtml}
+          <div style="display:flex; align-items:center; gap:8px; margin:7px 10px 0; border-top:1px solid #e5e7eb; padding-top:10px; white-space:nowrap;">
+            <span style="width:11px; height:11px; flex:none; border-radius:50%; background:#54C4A7;"></span>
+            <span>${total > 0 ? 100 : 0}% = Overall Revenues =</span>
+            <strong>INR ${inrFormat(total)}</strong>
+          </div>
+        </div>
       </div>`;
   };
 
   return (
     <div className="flex flex-col gap-4 p-4">
       {isTotalLoading ? (
-        <div className="flex h-72 justify-center items-center">
-          <CircularProgress />
-        </div>
+        <FinanceLoadingSkeleton />
       ) : (
         <FyBarGraphPercentage
           data={paidRevenueData}
@@ -258,17 +324,13 @@ const IncomeDetails = () => {
           chartOptions={options}
           tooltipBuilder={tooltipBuilder}
           showSmallLabels
-          seriesColors={{
-            Coworking: "#1E3D73",
-            Meeting: "#2196F3",
-            "Virtual Office": "#11daf5",
-            Workation: "#54C4A7",
-            "Alternate Revenue": "#1976D2",
-          }}
+          seriesColors={REVENUE_SERIES_COLORS}
           legendItems={[
             { label: "Co-Working", seriesName: "Coworking" },
-            { label: "Meetings", seriesName: "Meeting" },
+            { label: "Flexy Desk", seriesName: "Flexy Desk" },
             { label: "Virtual Office", seriesName: "Virtual Office" },
+            { label: "Meetings", seriesName: "Meeting" },
+            { label: "Day Pass", seriesName: "Day Pass" },
             { label: "Workation", seriesName: "Workation" },
             { label: "Alt Revenues", seriesName: "Alternate Revenue" },
           ]}
@@ -276,6 +338,7 @@ const IncomeDetails = () => {
       )}
 
       <WidgetTable
+        loading={isTotalLoading}
         tableTitle="Annual Monthly Income Breakup"
         data={paidRevenueData}
         dateColumn="date"

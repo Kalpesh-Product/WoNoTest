@@ -183,7 +183,7 @@ const RejectedVoucher = () => {
           tableTitle={"Rejected Voucher"}
           data={tableData}
           columns={columns}
-          isLoading={isRejectedLoading}
+          loading={isRejectedLoading}
           exportData
         />
       </PageFrame>
@@ -214,6 +214,10 @@ const RejectedVoucher = () => {
               <DetalisFormatted
                 title="Department"
                 detail={selectedBudget.department}
+              />
+              <DetalisFormatted
+                title="Vendor"
+                detail={selectedBudget.vendor?.companyName || selectedBudget.vendor?.name || "-"}
               />
 
               <DetalisFormatted title="Unit" detail={selectedBudget.unitName} />

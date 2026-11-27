@@ -1,18 +1,20 @@
+import { useFinanceNavigate as useNavigate } from "../financeDashboard1";
 import React, { useState } from "react";
 import ThreeDotMenu from "../../../../components/ThreeDotMenu";
 import MuiModal from "../../../../components/MuiModal";
 import { Controller, useForm } from "react-hook-form";
-import { Box, CircularProgress, IconButton, TextField } from "@mui/material";
+import { Box, IconButton, Skeleton, TextField } from "@mui/material";
 import PrimaryButton from "../../../../components/PrimaryButton";
 import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DetalisFormatted from "../../../../components/DetalisFormatted";
 import humanDate from "../../../../utils/humanDateForamt";
 import { inrFormat } from "../../../../utils/currencyFormat";
+import getUserName from "../../../../utils/getUserName";
 import { toast } from "sonner";
 import { queryClient } from "../../../../main";
 import { IoCloseCircleOutline } from "react-icons/io5";
-import { useNavigate } from "react-router-dom";
+
 import PageFrame from "../../../../components/Pages/PageFrame";
 import YearWiseTable from "../../../../components/Tables/YearWiseTable";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
@@ -21,6 +23,7 @@ import useAuth from "../../../../hooks/useAuth";
 
 const TECH_DEPARTMENT_ID = "6798ba9de469e809084e2494";
 const FINANCE_DEPARTMENT_ID = "6798bab0e469e809084e249a";
+const getBudgetRowId = ({ data }) => String(data._id);
 
 const canUseBulkApprove = (user) =>
   (Array.isArray(user?.departments) ? user.departments : []).some(
@@ -29,37 +32,53 @@ const canUseBulkApprove = (user) =>
         String(department?._id || department),
       ) ||
       ["tech department", "finance department"].includes(
-        String(department?.name || "").trim().toLowerCase(),
+        String(department?.name || "")
+          .trim()
+          .toLowerCase(),
       ),
   );
+
+const BudgetViewDetail = ({ detail, ...props }) => {
+  const isMissing =
+    detail == null ||
+    (typeof detail === "string" &&
+      ["", "-", "--", "\u2013", "\u2014"].includes(detail.trim()));
+  return <DetalisFormatted {...props} detail={isMissing ? "\u2014" : detail} />;
+};
 
 const PendingApprovalsBudget = () => {
   const navigate = useNavigate();
   const { auth } = useAuth();
-  const canUseBulkBudgetActions = canUseBulkApprove(auth?.user);
+  const isApprovalAdmin = (auth?.user?.role || []).some((role) =>
+    ["master admin", "super admin"].includes(
+      String(role?.roleTitle || role)
+        .trim()
+        .toLowerCase(),
+    ),
+  );
+  const canUseBulkBudgetActions =
+    canUseBulkApprove(auth?.user) || isApprovalAdmin;
   const [modalOpen, setModalOpen] = useState(false);
   const [modalType, setModalType] = useState("");
   const [selectedBudget, setSelectedBudget] = useState([]);
   const axios = useAxiosPrivate();
   const cellClasses = "border border-black p-2 text-xs align-top";
   const tableClasses = "w-full border border-black border-collapse mb-5";
-  const { data: pendingApprovals = [] } = useQuery(
-    {
-      queryKey: ["pendingApprovalsBudget"],
-      queryFn: async () => {
-        try {
-          const response = await axios.get(`/api/budget/pending-approvals`);
-          const budgets = response.data.allBudgets;
-          return Array.isArray(budgets)
-            ? budgets.filter((budget) => budget.expanseType !== "Reimbursement")
-            : [];
-        } catch (error) {
-          console.error("Error fetching budget:", error);
-          return [];
-        }
-      },
-    }
-  );
+  const { data: pendingApprovals = [], isLoading: isPendingLoading } = useQuery({
+    queryKey: ["pendingApprovalsBudget"],
+    queryFn: async () => {
+      try {
+        const response = await axios.get(`/api/budget/pending-approvals`);
+        const budgets = response.data.allBudgets;
+        return Array.isArray(budgets)
+          ? budgets.filter((budget) => budget.expanseType !== "Reimbursement")
+          : [];
+      } catch (error) {
+        console.error("Error fetching budget:", error);
+        return [];
+      }
+    },
+  });
   const {
     handleSubmit: reasonSubmit,
     control,
@@ -79,7 +98,7 @@ const PendingApprovalsBudget = () => {
     mutationFn: async (data) => {
       const response = await axios.patch(
         `/api/budget/reject-budget/${selectedBudget._id}`,
-        data
+        data,
       );
       return response.data;
     },
@@ -88,13 +107,21 @@ const PendingApprovalsBudget = () => {
       queryClient.invalidateQueries({ queryKey: ["pendingApprovalsBudget"] });
       queryClient.invalidateQueries({ queryKey: ["budgetHistory"] });
       queryClient.invalidateQueries({ queryKey: ["allBudgets"] });
+      queryClient.invalidateQueries({
+        queryKey: ["budgetData", "finance-dashboard1"],
+        refetchType: "all",
+      });
       reset();
       navigate(
-        "/app/dashboard/finance-dashboard/billing/budget-request/budget-history"
+        "/app/dashboard/finance-dashboard/billing/budget-request/budget-history",
       );
     },
     onError: (error) => {
-      toast.error(error.message || "FAILED TO REJECT REQUEST");
+      toast.error(
+        error.response?.data?.message ||
+          error.message ||
+          "FAILED TO REJECT REQUEST",
+      );
     },
   });
 
@@ -113,10 +140,14 @@ const PendingApprovalsBudget = () => {
       queryClient.invalidateQueries({ queryKey: ["pendingApprovalsBudget"] });
       queryClient.invalidateQueries({ queryKey: ["budgetHistory"] });
       queryClient.invalidateQueries({ queryKey: ["allBudgets"] });
+      queryClient.invalidateQueries({
+        queryKey: ["budgetData", "finance-dashboard1"],
+        refetchType: "all",
+      });
       reset();
     },
     onError: (error) => {
-      toast.error(error.message);
+      toast.error(error.response?.data?.message || error.message);
     },
   });
 
@@ -124,6 +155,10 @@ const PendingApprovalsBudget = () => {
     useMutation({
       mutationKey: ["bulkApproveBudget"],
       mutationFn: async (selectedRows) => {
+        if (selectedRows.some((row) => !row.canApproveBudget))
+          throw new Error(
+            "Selection contains budgets requiring another approval level",
+          );
         const budgetIds = selectedRows.map((row) => row._id).filter(Boolean);
 
         if (!budgetIds.length) {
@@ -145,10 +180,18 @@ const PendingApprovalsBudget = () => {
         queryClient.invalidateQueries({ queryKey: ["pendingApprovalsBudget"] });
         queryClient.invalidateQueries({ queryKey: ["budgetHistory"] });
         queryClient.invalidateQueries({ queryKey: ["allBudgets"] });
+        queryClient.invalidateQueries({
+          queryKey: ["budgetData", "finance-dashboard1"],
+          refetchType: "all",
+        });
         reset();
       },
       onError: (error) => {
-        toast.error(error.message || "FAILED TO APPROVE SELECTED REQUESTS");
+        toast.error(
+          error.response?.data?.message ||
+            error.message ||
+            "FAILED TO APPROVE SELECTED REQUESTS",
+        );
       },
     });
 
@@ -179,29 +222,43 @@ const PendingApprovalsBudget = () => {
       headerName: "Due Date",
       valueFormatter: (params) => humanDate(params.value),
     },
-    { field: "status", headerName: "Approval Status", pinned: "right", width: 150, cellRenderer: (params) => <StatusChip status={params.value} />},
+    {
+      field: "status",
+      headerName: "Approval Status",
+      pinned: "right",
+      width: 150,
+      cellRenderer: (params) => <StatusChip status={params.value} />,
+    },
     {
       field: "actions",
       headerName: "Actions",
+      width: 220,
       pinned: "right",
       cellRenderer: (params) => {
         return (
           <>
             {isRejectPending ? (
               <div className="h-10 flex justify-center items-center">
-                <CircularProgress />
+                <Skeleton variant="rounded" width={96} height={24} />
               </div>
             ) : (
               <div className="h-10 flex items-center gap-3">
                 <MdOutlineRemoveRedEye
                   className="cursor-pointer text-lg"
                   onClick={() => {
-                    setSelectedBudget(params.data);
+                    setSelectedBudget({
+                      ...params.data,
+                      srNo:
+                        params.node?.rowIndex == null
+                          ? params.data.srNo
+                          : params.node.rowIndex + 1,
+                    });
                     setModalType("view");
                     setModalOpen(true);
                   }}
                 />
                 <ThreeDotMenu
+                  disabled={!params.data.canApproveBudget}
                   rowId={params.data.id}
                   menuItems={[
                     {
@@ -220,6 +277,9 @@ const PendingApprovalsBudget = () => {
                     },
                   ]}
                 />
+                <span className="text-xs font-semibold text-[#1E3D73]">
+                  {params.data.approvalLevel}
+                </span>
               </div>
             )}
           </>
@@ -232,7 +292,9 @@ const PendingApprovalsBudget = () => {
     <div>
       <PageFrame>
         <YearWiseTable
+          loading={isPendingLoading}
           dateColumn={"dueDate"}
+          preserveCurrentMonthRange={true}
           search={true}
           tableTitle={"Pending Approvals Budget"}
           data={pendingApprovals.map((item) => {
@@ -243,15 +305,19 @@ const PendingApprovalsBudget = () => {
             };
           })}
           columns={kraColumn}
+          getRowId={getBudgetRowId}
+          isRowSelectable={(node) => Boolean(node.data?.canApproveBudget)}
+          showSelectedRowCount={canUseBulkBudgetActions}
           checkbox={canUseBulkBudgetActions}
           checkAll={canUseBulkBudgetActions}
           batchButton={
             canUseBulkBudgetActions
               ? isBulkApprovePending
                 ? "Approving..."
-                : "Approve All"
+                : "Approve"
               : undefined
           }
+          batchButtonPosition="aboveFilter"
           handleBatchAction={(selectedRows) => {
             if (!canUseBulkBudgetActions || isBulkApprovePending) return;
             approveSelectedRequests(selectedRows);
@@ -262,7 +328,7 @@ const PendingApprovalsBudget = () => {
         <MuiModal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
-         title={
+          title={
             <span className="text-subtitle font-pmedium text-primary my-4 uppercase">
               Pending Approvals Budget Summary
             </span>
@@ -300,67 +366,82 @@ const PendingApprovalsBudget = () => {
                 Pending Approvals Budget Summary
               </span> */}
               {/* <div className="font-bold">Pending Approvals Budget Summary</div> */}
-              {/* <DetalisFormatted title="Sr No" detail={selectedBudget.srNo} /> */}
-              <DetalisFormatted
+              <BudgetViewDetail title="Sr No" detail={selectedBudget.srNo} />
+              <BudgetViewDetail
                 title="Department"
                 detail={selectedBudget.department}
               />
-              <DetalisFormatted
+              <BudgetViewDetail
                 title="Expense Name"
                 detail={selectedBudget.expanseName}
               />
-              <DetalisFormatted
+              <BudgetViewDetail
+                title="Requested By"
+                detail={getUserName(selectedBudget.requestedBy)}
+              />
+              <BudgetViewDetail
                 title="Expense Type"
                 detail={selectedBudget.expanseType}
               />
-              <DetalisFormatted
-              title="Payment Type"
-              detail={selectedBudget.paymentType || "-"}
-            />
-              <DetalisFormatted
+              <BudgetViewDetail
+                title="Vendor"
+                detail={
+                  selectedBudget.vendor?.companyName ||
+                  selectedBudget.vendor?.name ||
+                  "-"
+                }
+              />
+              <BudgetViewDetail
+                title="Payment Type"
+                detail={selectedBudget.paymentType || "-"}
+              />
+              <BudgetViewDetail
                 title="ProjectedAmount"
                 detail={`INR ${inrFormat(selectedBudget.projectedAmount)}`}
               />
-              <DetalisFormatted
+              <BudgetViewDetail
                 title="Actual Amount"
                 detail={`INR ${inrFormat(selectedBudget.actualAmount)}`}
                 // detail={selectedBudget.actualAmount?.toLocaleString()}
               />
-              {/* <DetalisFormatted title="GSTIN" detail={selectedBudget.gstIn} /> */}
-              <DetalisFormatted title="Approval Status" detail={selectedBudget.status} />
-              <DetalisFormatted
+              {/* <BudgetViewDetail title="GSTIN" detail={selectedBudget.gstIn} /> */}
+              <BudgetViewDetail
+                title="Approval Status"
+                detail={selectedBudget.status}
+              />
+              <BudgetViewDetail
                 title="Paid Status"
                 detail={selectedBudget.isPaid}
               />
-              {/* <DetalisFormatted
+              {/* <BudgetViewDetail
                     title="Extra Budget"
                     detail={selectedBudget.isExtraBudget ? "Yes" : "No"}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Pre-Approved"
                     detail={selectedBudget.preApproved}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Emergency Approval"
                     detail={selectedBudget.emergencyApproval}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Budget Approval"
                     detail={selectedBudget.budgetApproval}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="L1 Approval"
                     detail={selectedBudget.l1Approval}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Invoice Attached"
                     detail={selectedBudget.invoiceAttached ? "Yes" : "No"}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Invoice Name"
                     detail={selectedBudget.invoice?.name}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Invoice Link"
                     detail={
                       <a
@@ -373,15 +454,15 @@ const PendingApprovalsBudget = () => {
                       </a>
                     }
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Invoice Date"
                     detail={humanDate(selectedBudget.invoiceDate)}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Voucher Name"
                     detail={selectedBudget.voucher?.name}
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Voucher Link"
                     detail={
                       <a
@@ -394,13 +475,17 @@ const PendingApprovalsBudget = () => {
                       </a>
                     }
                   />
-                  <DetalisFormatted
+                  <BudgetViewDetail
                     title="Reimbursement Date"
                     detail={selectedBudget.reimbursementDate}
                   /> */}
-              <DetalisFormatted
+              <BudgetViewDetail
                 title="Due Date"
                 detail={humanDate(selectedBudget.dueDate)}
+              />
+              <BudgetViewDetail
+                title="Level"
+                detail={selectedBudget.approvalLevel}
               />
             </div>
           )}
@@ -425,10 +510,10 @@ const PendingApprovalsBudget = () => {
                   FY{" "}
                   {new Date().getMonth() + 1 >= 4
                     ? `${String(new Date().getFullYear()).slice(2)}-${String(
-                        new Date().getFullYear() + 1
+                        new Date().getFullYear() + 1,
                       ).slice(2)}`
                     : `${String(new Date().getFullYear() - 1).slice(
-                        2
+                        2,
                       )}-${String(new Date().getFullYear()).slice(2)}`}
                 </div>
 
@@ -490,7 +575,7 @@ const PendingApprovalsBudget = () => {
                           ?.reduce(
                             (sum, item) =>
                               sum + Number(item.particularAmount || 0),
-                            0
+                            0,
                           )
                           .toFixed(0)}
                       </td>
@@ -601,7 +686,6 @@ const PendingApprovalsBudget = () => {
 
 export default PendingApprovalsBudget;
 
-
 // import React, { useEffect, useState } from "react";
 // import AgTable from "../../../../components/AgTable";
 // import ThreeDotMenu from "../../../../components/ThreeDotMenu";
@@ -617,7 +701,7 @@ export default PendingApprovalsBudget;
 // import { toast } from "sonner";
 // import { queryClient } from "../../../../main";
 // import { IoCloseCircleOutline } from "react-icons/io5";
-// import { useNavigate } from "react-router-dom";
+//
 // import { useDispatch } from "react-redux";
 // import { setVoucherDetails } from "../../../../redux/slices/financeSlice";
 // import PageFrame from "../../../../components/Pages/PageFrame";
@@ -676,7 +760,7 @@ export default PendingApprovalsBudget;
 //       reset();
 //     },
 //     onError: (error) => {
-//       toast.error(error.message || "FAILED TO REJECT REQUEST");
+//       toast.error(error.response?.data?.message || error.message || "FAILED TO REJECT REQUEST");
 //     },
 //   });
 
@@ -694,7 +778,7 @@ export default PendingApprovalsBudget;
 //       navigate("/app/dashboard/finance-dashboard/billing/voucher-request/pending-approvals-voucher");
 //     },
 //     onError: (error) => {
-//       toast.error(error.message);
+//       toast.error(error.response?.data?.message || error.message);
 //     },
 //   });
 
@@ -725,6 +809,7 @@ export default PendingApprovalsBudget;
 //     {
 //       field: "actions",
 //       headerName: "Actions",
+//      width: 220,
 //       cellRenderer: (params) => {
 //         return (
 //           <>

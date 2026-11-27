@@ -220,8 +220,9 @@ const TicketReports = () => {
     },
     { field: "priority", headerName: "Priority", hide: true },
     { field: "description", headerName: "Description", hide: true },
-    //{ field: "company", headerName: "Company", hide: true },
+    { field: "company", headerName: "Company", hide: true },
     { field: "assignedTo", headerName: "Assigned To", hide: true },
+    { field: "assigneesExport", headerName: "Assignees", hide: true },
     { field: "assignedAtDate", headerName: "Assign At", hide: true },
     // { field: "acceptedBy", headerName: "Accepted By", hide: true },
     {
@@ -240,6 +241,7 @@ const TicketReports = () => {
     // },
     { field: "escalatedTo", headerName: "Escalated To", hide: true },
     { field: "escalatedStatus", headerName: "Escalated Status", hide: true },
+    { field: "reasonForEscalated", headerName: "Reason for Escalated", hide: true },
     {
       // field: "escalatedAtDate",
       field: "escalatedAt",
@@ -265,6 +267,8 @@ const TicketReports = () => {
       headerName: "Closing Remark",
       hide: true,
     },
+    { field: "closingCategoriesExport", headerName: "Categories", hide: true },
+    { field: "attachmentsExport", headerName: "Attachments", hide: true },
     // {
     //   field: "closedAtTime",
     //   headerName: "Closed Time",
@@ -402,8 +406,8 @@ const TicketReports = () => {
     <div className="flex flex-col gap-8 p-4">
       <PageFrame>
         <div>
-          {!isLoading ? (
-            <YearWiseTable
+          <YearWiseTable
+              loading={isLoading}
               search={true}
               exportData={true}
               tableTitle={"Ticket Reports"}
@@ -427,7 +431,7 @@ const TicketReports = () => {
                       (assignee) =>
                         `${assignee.firstName} ${assignee.lastName}`,
                     ) || "",
-                  company: item.company?.companyName,
+                  company: item.company?.companyName || "",
                   priority: item.priority || "",
                   raisedAt: formatDateTime(item.createdAt) || "",
                   updatedAt: item.updatedAt || "",
@@ -439,6 +443,14 @@ const TicketReports = () => {
                   closingCategories: Array.isArray(item.closingCategories)
                     ? item.closingCategories
                     : [],
+                  closingCategoriesExport: Array.isArray(item.closingCategories)
+                    ? item.closingCategories.join(", ")
+                    : "",
+                  resolvedDate: item.resolvedDate || null,
+                  attachmentsExport: [
+                    ...(item.attachments || []).map((attachment) => attachment.url),
+                    item.image?.url,
+                  ].filter(Boolean).filter((url, index, urls) => urls.indexOf(url) === index).join("; "),
                   closedAtDate: item.closedAt || "",
                   closedAtTime: item.closedAt || "",
                   rejectedBy: getFullName(getRejectedByUser(item)),
@@ -465,6 +477,11 @@ const TicketReports = () => {
                     return {
                       assignedTo: assignedToDisplay,
                       assignedToDetails: assignmentDetails,
+                      assigneesExport: assignmentDetails
+                        .map(({ assigneeName, assignedAtFormatted }) =>
+                          [assigneeName, assignedAtFormatted].filter(Boolean).join(" - "),
+                        )
+                        .join("; "),
                     };
                   })(),
                   ...formatEscalation(item),
@@ -517,14 +534,6 @@ const TicketReports = () => {
               searchValue={ticketSearch}
               onSearchChange={handleTicketSearchChange}
             />
-          ) : (
-            // <MonthWiseTable
-
-            // />
-            <div className="flex justify-center items-center">
-              <CircularProgress />
-            </div>
-          )}
         </div>
       </PageFrame>
       <MuiModal
@@ -542,6 +551,9 @@ const TicketReports = () => {
               title={"Description"}
               detail={selectedMeeting?.description || ""}
             />
+            {selectedMeeting?.company && (
+              <DetalisFormatted title="Company" detail={selectedMeeting.company} />
+            )}
             <DetalisFormatted
               title={"From Department"}
               detail={selectedMeeting?.fromDepartment || ""}
@@ -615,7 +627,7 @@ const TicketReports = () => {
               detail={selectedMeeting?.escalatedTo || ""}
             />
             <DetalisFormatted
-              title={"Escalated Status"}
+              title={"Escalation Status"}
               detail={selectedMeeting?.escalatedStatus || ""}
             />
             <DetalisFormatted
@@ -623,9 +635,15 @@ const TicketReports = () => {
               detail={selectedMeeting?.escalatedAt || ""}
             />
             <DetalisFormatted
-              title={"Reason for Escalated"}
+              title={"Reason for Escalation"}
               detail={selectedMeeting?.reasonForEscalated || ""}
             />
+            {selectedMeeting?.resolvedDate && (
+              <DetalisFormatted
+                title="Resolved Date"
+                detail={formatDateTime(selectedMeeting.resolvedDate)}
+              />
+            )}
             <DetalisFormatted
               title="Closed By"
               detail={selectedMeeting?.closedBy || ""}
@@ -648,10 +666,18 @@ const TicketReports = () => {
                 detail={selectedMeeting.closingCategories.join(", ")}
               />
             )}
-            {/* <DetalisFormatted
-              title={"Rejected By"}
-              detail={selectedMeeting?.rejectedBy || "None"}
-            /> */}
+            {selectedMeeting?.rejectedBy && (
+              <DetalisFormatted
+                title="Rejected By"
+                detail={selectedMeeting.rejectedBy}
+              />
+            )}
+            {selectedMeeting?.rejectedAt && (
+              <DetalisFormatted
+                title="Rejected At"
+                detail={selectedMeeting.rejectedAt}
+              />
+            )}
             {selectedMeeting.reason ? (
               <DetalisFormatted
                 title={"Reason"}

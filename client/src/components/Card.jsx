@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router-dom";
+import { useFinanceNavigate as useNavigate } from "../pages/Dashboard/FinanceDashboard/financeDashboard1";
+
 import { motion } from "framer-motion";
 import { FaArrowRight } from "react-icons/fa";
 
@@ -11,13 +12,15 @@ const Card = ({
   titleColor,
   fullHeight,
   route,
+  navigationState,
+  hoverScale = 1.03,
 }) => {
   const navigate = useNavigate();
 
   const cardVariants = {
     rest: { scale: 1 },
     hover: {
-      scale: 1.03,
+      scale: hoverScale,
       transition: { duration: 0.2, ease: "easeOut" },
     },
   };
@@ -27,7 +30,7 @@ const Card = ({
       variants={cardVariants}
       initial="rest"
       whileHover="hover"
-      onClick={() => navigate(route)}
+      onClick={() => navigate(route, { state: navigationState })}
       className={`group flex items-center justify-center  relative w-full p-6 ${
         fullHeight ? "h-60" : ""
       }  bg-white rounded-2xl shadow-md hover:border-[0.2px] hover:border-primary hover:shadow-xl cursor-pointer flex flex-col items-center text-center transition-all`}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import BarGraph from "../../../../components/graphs/BarGraph";
 import {
   Select,
@@ -29,6 +29,7 @@ import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { transformBudgetData } from "../../../../utils/transformBudgetData";
 import { inrFormat } from "../../../../utils/currencyFormat";
 import { toast } from "sonner";
+import SalesDashboardChartSkeleton from "../../SalesDashboard/SalesDashboardChartSkeleton";
 
 const getFiscalYearStart = (date = dayjs()) => {
   const parsedDate = dayjs(date);
@@ -127,7 +128,7 @@ const MaintenanceExpenses = () => {
       const budgets = response.data.allBudgets;
       return Array.isArray(budgets) ? budgets : [];
     },
-    enabled: !!activeDepartmentId, // <- ✅ prevents firing until department is ready
+    enabled: !!activeDepartmentId, // <- âœ… prevents firing until department is ready
   });
 
   const {
@@ -222,6 +223,7 @@ const MaintenanceExpenses = () => {
     acc[month].amount += item?.actualAmount; // Summing the total amount per month
     acc[month].tableData.rows.push({
       id: item._id,
+      requestedBy: item.requestedBy,
       expanseName: item.expanseName,
       department: item.department,
       expanseType: item.expanseType,
@@ -271,21 +273,12 @@ const MaintenanceExpenses = () => {
 
   // BUDGET NEW START
 
-  const [isReady, setIsReady] = useState(false);
-
   // const [openModal, setOpenModal] = useState(false);
 
   const budgetBar = useMemo(() => {
     if (isHrLoading || !Array.isArray(hrFinance)) return null;
     return transformBudgetData(hrFinance);
   }, [isHrLoading, hrFinance]);
-
-  useEffect(() => {
-    if (!isHrLoading) {
-      const timer = setTimeout(() => setIsReady(true), 1000);
-      return () => clearTimeout(timer); // Cleanup on unmount
-    }
-  }, [isHrLoading]);
 
   const expenseRawSeries = useMemo(() => {
     // Initialize monthly buckets
@@ -308,10 +301,10 @@ const MaintenanceExpenses = () => {
         fyData["FY 2024-25"][monthIndex - 3] += item.actualAmount || 0;
       } else if (year === 2025) {
         if (monthIndex <= 2) {
-          // Jan to Mar 2025 (months 0–2)
+          // Jan to Mar 2025 (months 0â€“2)
           fyData["FY 2024-25"][monthIndex + 9] += item.actualAmount || 0;
         } else if (monthIndex >= 3) {
-          // Apr 2025 to Dec 2025 (months 3–11)
+          // Apr 2025 to Dec 2025 (months 3â€“11)
           fyData["FY 2025-26"][monthIndex - 3] += item.actualAmount || 0;
         }
       } else if (year === 2026 && monthIndex <= 2) {
@@ -978,7 +971,7 @@ const stackedExpenseOptions = {
         onYearChange={setSelectedFiscalYear}
       /> */}
 
-      <YearlyGraph
+      {isHrLoading ? <WidgetSection border title={`BIZ Nest ${department?.name?.toUpperCase()} DEPARTMENT EXPENSE`}><SalesDashboardChartSkeleton title="Maintenance Expenses" /></WidgetSection> : <YearlyGraph
   data={stackedExpenseRawSeries}
   options={stackedExpenseOptions}
   title={`BIZ Nest ${department?.name?.toUpperCase()} DEPARTMENT EXPENSE`}
@@ -993,7 +986,7 @@ const stackedExpenseOptions = {
   summaryChipVariant="budget"
   currentYear={currentFiscalYear}
   onYearChange={setSelectedFiscalYear}
-/>
+/>}
 
       {/* {!isTop && (
         <div className="flex justify-end">
@@ -1006,7 +999,7 @@ const stackedExpenseOptions = {
         </div>
       )} */}
 
-      <AllocatedBudget financialData={financialData} exportData />
+      <AllocatedBudget financialData={financialData} exportData isLoading={isHrLoading} />
       <MuiModal
         title="Request Budget"
         open={openModal}

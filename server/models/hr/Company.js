@@ -80,6 +80,15 @@ const companySchema = new mongoose.Schema({
             type: Boolean,
             default: false,
           },
+          deletedAt: {
+            type: Date,
+            default: null,
+          },
+          deletedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "UserData",
+            default: null,
+          },
           createdAt: {
             type: Date,
             default: Date.now,
@@ -112,6 +121,15 @@ const companySchema = new mongoose.Schema({
             type: Boolean,
             default: false,
           },
+          deletedAt: {
+            type: Date,
+            default: null,
+          },
+          deletedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "UserData",
+            default: null,
+          },
           createdAt: {
             type: Date,
             default: Date.now,
@@ -132,6 +150,25 @@ const companySchema = new mongoose.Schema({
   ],
 
   kycDetails: {
+    companyKycEntry: {
+      isDeleted: {
+        type: Boolean,
+        default: false,
+      },
+      permanentlyDeleted: {
+        type: Boolean,
+        default: false,
+      },
+      deletedAt: {
+        type: Date,
+        default: null,
+      },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
+      },
+    },
     companyKyc: [
       {
         name: String,
@@ -160,6 +197,19 @@ const companySchema = new mongoose.Schema({
         isActive: {
           type: Boolean,
           default: true,
+        },
+        isDeleted: {
+          type: Boolean,
+          default: false,
+        },
+        deletedAt: {
+          type: Date,
+          default: null,
+        },
+        deletedBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "UserData",
+          default: null,
         },
       },
     ],
@@ -261,6 +311,15 @@ const companySchema = new mongoose.Schema({
         type: Boolean,
         default: false,
       },
+      deletedAt: {
+        type: Date,
+        default: null,
+      },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
+      },
       createdAt: {
         type: Date,
         default: Date.now,
@@ -290,6 +349,23 @@ const companySchema = new mongoose.Schema({
       ref: "Building",
     },
   ],
+  virtualOfficeSourcingOptions: {
+    type: [String],
+    default: ["Google", "LinkedIn", "Referral", "IPC", "Walk-IN", "WhatsApp"],
+  },
+  vendorTypeOptions: {
+    type: [String],
+    default: [
+      "Manufacturer",
+      "Wholesaler",
+      "Distributor",
+      "Retailer",
+      "Service Provider",
+      "Contractor / Subcontractor",
+      "Consultant",
+      "Freelancer",
+    ],
+  },
   leaveTypes: [
     {
       name: {
@@ -319,6 +395,15 @@ const companySchema = new mongoose.Schema({
       isDeleted: {
         type: Boolean,
         default: false,
+      },
+      deletedAt: {
+        type: Date,
+        default: null,
+      },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
       },
       createdAt: {
         type: Date,
@@ -373,6 +458,11 @@ const companySchema = new mongoose.Schema({
         type: Boolean,
         default: false,
       },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
+      },
       createdAt: {
         type: Date,
         default: Date.now,
@@ -404,6 +494,11 @@ const companySchema = new mongoose.Schema({
       isDeleted: {
         type: Boolean,
         default: false,
+      },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
       },
       createdAt: {
         type: Date,
@@ -471,6 +566,14 @@ const companySchema = new mongoose.Schema({
     type: Date,
     default: Date.now,
   },
+  billingFrequency: {
+    type: String,
+    default: "Annually",
+  },
+  clientType: {
+    type: String,
+    default: "Annual Client",
+  },
   complianceDocuments: [
     {
       name: String,
@@ -481,6 +584,19 @@ const companySchema = new mongoose.Schema({
       isActive: {
         type: Boolean,
         default: true,
+      },
+      isDeleted: {
+        type: Boolean,
+        default: false,
+      },
+      deletedAt: {
+        type: Date,
+        default: null,
+      },
+      deletedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserData",
+        default: null,
       },
     },
   ],

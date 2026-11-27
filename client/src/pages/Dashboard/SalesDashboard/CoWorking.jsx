@@ -1,9 +1,9 @@
 import {
-  CircularProgress,
   IconButton,
   MenuItem,
   TextField,
 } from "@mui/material";
+import SalesDashboardPageSkeleton from "./SalesDashboardPageSkeleton";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -102,7 +102,32 @@ const getInvoiceBillingFrequency = (row, clientList) => {
 
 const getInvoiceClientType = (row, clientList) => {
   const client = getInvoiceClient(row, clientList);
-  return client ? client.clientType || "" : row.clientType || "";
+  const clientType = client?.clientType || row.clientType;
+  if (clientType) return clientType;
+
+  const billingFrequency = client?.billingFrequency || row.billingFrequency;
+  if (billingFrequency === "Yearly") return "Annual Client";
+  if (billingFrequency === "Monthly") return "Flexy Desk Client";
+  return "";
+};
+
+const getCoworkingSegment = (row, clientList) => {
+  const client = getInvoiceClient(row, clientList);
+  const clientType = String(client?.clientType || row.clientType || "")
+    .trim()
+    .toLowerCase();
+  if (["flexy desk client", "flexi desk client", "flexible desk client"].includes(clientType)) {
+    return "flexible-desk";
+  }
+  if (clientType === "annual client") return "coworking";
+
+  const billingFrequency = String(
+    client?.billingFrequency || row.billingFrequency || "",
+  )
+    .trim()
+    .toLowerCase();
+  if (billingFrequency === "monthly") return "flexible-desk";
+  return "coworking";
 };
 
 const CoworkingInvoiceActions = ({ row, onView, onEdit }) => (
@@ -268,7 +293,7 @@ const getUnpaidInvoiceRowsForMonth = (
 };
 // const CoWorking = () => {
   // const CoWorking = ({ showChart = true }) => {
-const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
+const CoWorking = ({ showChart = true, showInvoiceProjections = false, clientSegment = "all" }) => {
   const axios = useAxiosPrivate();
   const [viewRow, setViewRow] = useState(null);
   const [editRow, setEditRow] = useState(null);
@@ -281,6 +306,13 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
       return Array.isArray(response.data) ? response.data : [];
     },
   });
+  const flexibleDeskView = clientSegment === "flexible-desk";
+  const belongsToSegment = (row) =>
+    clientSegment === "all" ||
+    getCoworkingSegment(row, coworkingClients) === clientSegment;
+  const clientsInSegment = coworkingClients.filter(
+    belongsToSegment,
+  );
 
   const openEdit = (row) => {
     setEditRow(row);
@@ -394,10 +426,12 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
     ? []
     : coWorkingData.flatMap((item) =>
       (item.clients || []).filter(
-        (client) => getNormalizedRentStatus(client.rentStatus) === "paid"
+        (client) =>
+          getNormalizedRentStatus(client.rentStatus) === "paid" &&
+          belongsToSegment(client)
       ).map((client) => ({
         ...client,
-        vertical: "Co-Working",
+        vertical: flexibleDeskView ? "Flexy Desk" : "Co-Working",
       }))
     );
 
@@ -430,7 +464,9 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
         const seriesName =
           w?.globals?.seriesNames?.[seriesIndex] || "Co-Working";
         const value = series?.[seriesIndex]?.[dataPointIndex] || 0;
-        const color = w?.globals?.colors?.[seriesIndex] || "#1E88E5";
+        const color =
+          w?.globals?.colors?.[seriesIndex] ||
+          (flexibleDeskView ? "#0077B6" : "#1E3D73");
 
         return `
           <div style="min-width: 160px; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18); border: 1px solid #e5e7eb;">
@@ -458,7 +494,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
         },
       },
     },
-    colors: ["#1E3D73"],
+    colors: [flexibleDeskView ? "#0077B6" : "#1E3D73"],
   };
 
   let serialNumber = 1;
@@ -499,7 +535,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
 
   //const flattenedRevenueData = tableData.flatMap((month) => month.revenue);
   const activeCoworkingClientIds = new Set(
-    coworkingClients
+    clientsInSegment
       .filter(
         (client) =>
           client?.isActive !== false && client?.clientStatus !== false,
@@ -509,6 +545,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
   const baseRevenueData = tableData
     .flatMap((month) => month.revenue)
     .filter((row) => {
+      if (!belongsToSegment(row)) return false;
       const rowMonth = dayjs(row.rentDate).startOf("month");
       const currentMonth = dayjs().startOf("month");
       const isPaid = row.normalizedRentStatus === "paid";
@@ -541,13 +578,15 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
           chartOptions={options}
           dateKey="rentDate"
           valueKey="revenue"
-          graphTitle="ANNUAL MONTHLY CO WORKING REVENUES"
+          graphTitle={flexibleDeskView
+            ? "ANNUAL MONTHLY FLEXY DESK REVENUES"
+            : "ANNUAL MONTHLY CO WORKING REVENUES"}
           disableHoverCrosshair
         />
       ) : (
-        <div className="h-72 flex justify-center items-center">
-          <CircularProgress />
-        </div>
+        <SalesDashboardPageSkeleton
+          chartTitle={flexibleDeskView ? "ANNUAL MONTHLY FLEXY DESK REVENUES" : "ANNUAL MONTHLY CO WORKING REVENUES"}
+        />
       // )}
       ))}
 
@@ -559,8 +598,12 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
           formatDate
           tableTitle={
             showInvoiceProjections
-              ? "Co-Working Revenue Client Invoicing"
-              : "MONTHLY REVENUE WITH CLIENT DETAILS"
+              ? flexibleDeskView
+                ? "Flexy Desk Revenue Invoicing"
+                : "Co-Working Revenue Client Invoicing"
+              : flexibleDeskView
+                ? "MONTHLY FLEXY DESK REVENUE WITH CLIENT DETAILS"
+                : "MONTHLY REVENUE WITH CLIENT DETAILS"
           }
           totalKey="revenue"
           titleAmountOverride=""
@@ -586,7 +629,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
           totalTitle="Total"
           summaryChipVariant="ticket"
          preserveCurrentMonthRange={showInvoiceProjections}
-          showCalendarWhenEmpty={showInvoiceProjections}
+          showCalendarWhenEmpty
           getMissingRangeData={
             showInvoiceProjections
               // ? (selectedDate) =>
@@ -596,7 +639,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
                     baseRevenueData,
                     selectedDate,
                     existingMonthRows,
-                    coworkingClients,
+                    clientsInSegment,
                   )
               : undefined
           }
@@ -604,7 +647,9 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
             { headerName: "Sr No", field: "srNo", width: 100 },
             { headerName: "Client Name", field: "clientName", width: 350 },
             { headerName: "Channel", field: "channel" },
-            { headerName: "Client Type", field: "clientType", minWidth: 170 },
+            ...(clientSegment === "all"
+              ? [{ headerName: "Client Type", field: "clientType", minWidth: 170 }]
+              : []),
             {
               headerName: "Revenue (INR)",
               field: "revenue",
@@ -732,9 +777,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
           ]}
         />
       ) : (
-        <div className="h-72 flex justify-center items-center">
-          <CircularProgress />
-        </div>
+        <SalesDashboardPageSkeleton tableTitle={flexibleDeskView ? "MONTHLY FLEXY DESK REVENUE WITH CLIENT DETAILS" : "MONTHLY REVENUE WITH CLIENT DETAILS"} />
       )}
 
       {viewRow && (
@@ -848,7 +891,7 @@ const CoWorking = ({ showChart = true, showInvoiceProjections = false }) => {
             fullWidth
             disabled
           >
-            {coworkingClients.map((client) => (
+            {clientsInSegment.map((client) => (
               <MenuItem key={client._id} value={client._id}>
                 {client.clientName}
               </MenuItem>

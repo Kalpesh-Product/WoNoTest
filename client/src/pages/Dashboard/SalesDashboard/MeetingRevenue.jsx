@@ -1,22 +1,48 @@
+import { useFinanceNavigate as useNavigate } from "../FinanceDashboard/financeDashboard1";
 import MeetingPaymentDetails from "../../../components/MeetingPaymentDetails";
 import DayPassPaymentDetails from "../../../components/DayPassPaymentDetails";
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+
 import { inrFormat } from "../../../utils/currencyFormat";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import useAxiosPrivate from "../../../hooks/useAxiosPrivate";
-import { Chip, CircularProgress, MenuItem, TextField } from "@mui/material";
+import { Chip, MenuItem, TextField } from "@mui/material";
+import SalesDashboardPageSkeleton from "./SalesDashboardPageSkeleton";
 import WidgetTable from "../../../components/Tables/WidgetTable";
 import StatusChip from "../../../components/StatusChip";
 import FyBarGraph from "../../../components/graphs/FyBarGraph";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import MuiModal from "../../../components/MuiModal";
 import DetalisFormatted from "../../../components/DetalisFormatted";
+import MeetingTimeDetails from "../../../components/MeetingTimeDetails";
+import { formatMeetingDateRange } from "../../../utils/formatMeetingDateRange";
 import humanDate from "../../../utils/humanDateForamt";
 import ThreeDotMenu from "../../../components/ThreeDotMenu";
 import UploadFileInput from "../../../components/UploadFileInput";
 import PrimaryButton from "../../../components/PrimaryButton";
 import dayjs from "dayjs";
+import {
+  isDayPassRevenue,
+  isPaidDayPassRevenue,
+} from "../../../utils/dayPassRevenue";
+
+const BiznestHeaderLogo = () => (
+  <span
+    aria-label="BIZNest"
+    className="inline-flex shrink-0 items-baseline whitespace-nowrap leading-none text-[#2a2525]"
+  >
+    <span>BI</span>
+    <span className="text-[#e33434]">Z</span>
+    <span>
+      &nbsp;N<span className="lowercase">est</span>
+    </span>
+  </span>
+);
+
+const getEffectiveMeetingEndTime = (endTime, extendTime) =>
+  extendTime && dayjs(extendTime).isAfter(dayjs(endTime))
+    ? extendTime
+    : endTime;
 
 // const MeetingRevenue = () => {
 //   const axios = useAxiosPrivate();
@@ -84,6 +110,15 @@ const getFinancialYear = (dateValue) => {
   const startYear =
     date.getMonth() < 3 ? date.getFullYear() - 1 : date.getFullYear();
   return `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+};
+
+const getFinancialYearMonths = (fyLabel) => {
+  const startYear = Number(fyLabel?.replace("FY", "").trim().split("-")[0]);
+  if (!Number.isFinite(startYear)) return [];
+
+  return Array.from({ length: 12 }, (_, index) =>
+    dayjs(new Date(startYear, 3, 1)).add(index, "month"),
+  );
 };
 
 const isPreviousMonth = (dateValue) => {
@@ -524,7 +559,14 @@ const DayPassInvoiceFields = ({ revenue }) => {
   // const [selectedFY, setSelectedFY] = useState(getCurrentFinancialYearLabel());
   // const [selectedRevenue, setSelectedRevenue] = useState(null);
 
-  const MeetingRevenue = ({ showChart = true }) => {
+  const MeetingRevenue = ({
+    showChart = true,
+    graphOnly = false,
+    dashboardView = false,
+    dashboardTitle = "MEETING ROOM REVENUES",
+    dashboardClientLabel = "Meeting Room Client",
+    revenueKind = "all",
+  }) => {
   const axios = useAxiosPrivate();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -548,8 +590,30 @@ const DayPassInvoiceFields = ({ revenue }) => {
       return Array.isArray(response.data) ? response.data : [];
     },
   });
+  const { data: consolidatedMeetingRevenue = [] } = useQuery({
+    queryKey: ["meeting-room-tooltip-revenue", dashboardTitle],
+    enabled: dashboardView,
+    queryFn: async () => {
+      const response = await axios.get("/api/sales/simple-consolidated-revenue");
+      const revenue = Array.isArray(response.data?.meetingRevenue)
+        ? response.data.meetingRevenue
+        : [];
 
-  const hasData = Array.isArray(meetingsData) && meetingsData.length > 0;
+      return revenue.filter((item) => {
+        // Day Pass tooltip count = Investor dashboard's ACTIVE UNIQUE CLIENTS
+        // count: source day-pass rows that are finance-verified and paid.
+        if (dashboardTitle.toLowerCase().includes("day pass")) {
+          return item?.source === "day-pass" && isPaidDayPassRevenue(item);
+        }
+
+        return (
+          !isDayPassRevenue(item) &&
+          String(item?.financeStatus || "").trim().toLowerCase() === "verified"
+        );
+      });
+    },
+  });
+
   const tableData = meetingsData.map((monthData) => ({
     revenue: monthData?.revenue?.map((client) => ({
       ...client,
@@ -570,8 +634,12 @@ const DayPassInvoiceFields = ({ revenue }) => {
       paymentMode: client.paymentMode || "N/A",
       meetingTitle: client.meetingTitle || "",
       meetingAgenda: client.meetingAgenda || "",
+      meetingStartDate: client.meetingStartDate || null,
+      meetingEndDate: client.meetingEndDate || null,
+      meetingBookingSlots: client.meetingBookingSlots || [],
       meetingStartTime: client.meetingStartTime || null,
       meetingEndTime: client.meetingEndTime || null,
+      meetingExtendTime: client.meetingExtendTime || null,
       meetingStatus: client.meetingStatus || "N/A",
       meetingTypeRaw: client.meetingTypeRaw || client.meetingType || "N/A",
       meetingHousekeepingStatus: client.meetingHousekeepingStatus || "N/A",
@@ -584,11 +652,17 @@ const DayPassInvoiceFields = ({ revenue }) => {
           : getUnitLabel(client.unit),
       meetingTimeLabel: formatMeetingTimeRange(
         client.meetingStartTime,
-        client.meetingEndTime,
+        getEffectiveMeetingEndTime(
+          client.meetingEndTime,
+          client.meetingExtendTime,
+        ),
       ),
       meetingDurationLabel: formatMeetingDuration(
         client.meetingStartTime,
-        client.meetingEndTime,
+        getEffectiveMeetingEndTime(
+          client.meetingEndTime,
+          client.meetingExtendTime,
+        ),
         client.hoursBooked,
       ),
       invoiceUploadedBy: client.invoiceUploadedBy || null,
@@ -601,14 +675,27 @@ const DayPassInvoiceFields = ({ revenue }) => {
 
   //const flattenedRevenueData = tableData.flatMap((month) => month.revenue);
   const allRevenueData = tableData.flatMap((month) => month.revenue);
+  const isSelectedRevenueKind = (item) =>
+    revenueKind === "all" ||
+    (revenueKind === "day-pass"
+      ? item?.source === "day-pass"
+      : item?.source !== "day-pass");
+  const selectedRevenueData = allRevenueData.filter(isSelectedRevenueKind);
+  const hasData = selectedRevenueData.length > 0;
   const isVerifiedFinanceRow = (item) =>
     item?.normalizedFinanceStatus === "verified";
   const isPaidRow = (item) => item?.normalizedStatus === "paid";
+  const isCompletedDayPassRevenue = (item) =>
+    isPaidRow(item) && isVerifiedFinanceRow(item);
   const isFinancePaidRow = (item) =>
     item?.normalizedFinanceStatus === "verified";
   const visibleRevenueData = showChart
-    ? allRevenueData.filter(isVerifiedFinanceRow)
-    : allRevenueData.filter(
+    ? selectedRevenueData.filter((item) =>
+        revenueKind === "day-pass"
+          ? isCompletedDayPassRevenue(item)
+          : isVerifiedFinanceRow(item),
+      )
+    : selectedRevenueData.filter(
         (item) => item?.source !== "day-pass" || isPaidRow(item),
       );
   const updateInvoice = useMutation({
@@ -662,24 +749,207 @@ const DayPassInvoiceFields = ({ revenue }) => {
     editingRevenue?.hoursBooked || editingRevenue?.unitsOrHours || "-";
   const isUpdateDisabled = updateInvoice.isPending;
 
-  const graphData = useMemo(
-    () =>
-      isMeetingsLoading
-        ? []
-        : allRevenueData
-            .filter(isVerifiedFinanceRow)
-            .map((item) => ({
-              date: item.date,
-              taxable: getNumericAmount(item.taxable),
-              vertical: "Meeting",
-            })),
-    [allRevenueData, isMeetingsLoading],
-  );
+  const graphData = useMemo(() => {
+    if (isMeetingsLoading) return [];
+
+    const isDayPassDashboard = dashboardTitle.toLowerCase().includes("day pass");
+    return selectedRevenueData
+      .filter((item) => {
+        if (!isVerifiedFinanceRow(item)) return false;
+        if (
+          (revenueKind === "day-pass" || isDayPassDashboard) &&
+          !isPaidRow(item)
+        ) {
+          return false;
+        }
+
+        if (revenueKind !== "all") return true;
+
+        if (isDayPassDashboard) {
+          // DAY PASS REVENUES dashboard: same amount as the Investor
+          // breakdown graph - day pass rows, finance-verified and paid.
+          return isDayPassRevenue(item);
+        }
+
+        // MEETING ROOM REVENUES dashboard: Day Pass is a separate vertical,
+        // so keep it out of this graph and its tooltip amount.
+        return !isDayPassRevenue(item);
+      })
+      .map((item) => ({
+        date: item.date,
+        taxable: getNumericAmount(item.taxable),
+        vertical: revenueKind === "day-pass" ? "Day Pass" : "Meeting",
+      }));
+  }, [selectedRevenueData, dashboardTitle, isMeetingsLoading, revenueKind]);
   const selectedFiscalYearRevenue = useMemo(
     () =>
       graphData.filter((item) => getFinancialYear(item.date) === selectedFY),
     [graphData, selectedFY],
   );
+  const dashboardGraphData = useMemo(() => {
+    if (!dashboardView) return graphData;
+
+    const fiscalMonths = getFinancialYearMonths(selectedFY);
+    const currentMonth = dayjs().startOf("month");
+    const isActualMonthAvailable = (month) =>
+      !currentMonth.isBefore(
+        month.startOf("month").add(2, "month"),
+        "month",
+      );
+    const actualByMonth = new Map();
+
+    selectedFiscalYearRevenue.forEach((item) => {
+      const date = dayjs(item.date);
+      if (!date.isValid()) return;
+
+      const monthKey = date.format("YYYY-MM");
+      actualByMonth.set(
+        monthKey,
+        (actualByMonth.get(monthKey) || 0) + getNumericAmount(item.taxable),
+      );
+    });
+
+    const latestActualIndex = fiscalMonths.reduce(
+      (latestIndex, month, index) =>
+        isActualMonthAvailable(month) ? index : latestIndex,
+      -1,
+    );
+
+    if (latestActualIndex < 0) return [];
+
+    const actualRevenueThroughLatestMonth = fiscalMonths
+      .slice(0, latestActualIndex + 1)
+      .reduce(
+        (total, month) =>
+          total + (actualByMonth.get(month.format("YYYY-MM")) || 0),
+        0,
+      );
+    const projectedMonthlyAverage =
+      actualRevenueThroughLatestMonth / (latestActualIndex + 1);
+
+    return fiscalMonths.flatMap((month, index) => {
+      const actualAmount = actualByMonth.get(month.format("YYYY-MM")) || 0;
+
+      if (index <= latestActualIndex && actualAmount > 0) {
+        return [
+          {
+            date: month.toISOString(),
+            taxable: actualAmount,
+            vertical: "Revenue Booked",
+          },
+        ];
+      }
+
+      if (index > latestActualIndex) {
+        return [
+          {
+            date: month.toISOString(),
+            taxable: projectedMonthlyAverage,
+            vertical: "Balance KRA Target",
+          },
+        ];
+      }
+
+      return [];
+    });
+  }, [dashboardView, graphData, selectedFY, selectedFiscalYearRevenue]);
+  const dashboardGraphSummary = useMemo(
+    () =>
+      dashboardGraphData.reduce(
+        (summary, item) => {
+          const amount = getNumericAmount(item.taxable);
+          if (item.vertical === "Balance KRA Target") {
+            summary.projected += amount;
+          } else {
+            summary.income += amount;
+          }
+          return summary;
+        },
+        { income: 0, projected: 0 },
+      ),
+    [dashboardGraphData],
+  );
+  const dashboardMonthlyClientCounts = useMemo(() => {
+    if (!dashboardView) return [];
+
+    const fiscalMonths = getFinancialYearMonths(selectedFY);
+    const currentMonth = dayjs().startOf("month");
+    const isActualMonthAvailable = (month) =>
+      !currentMonth.isBefore(
+        month.startOf("month").add(2, "month"),
+        "month",
+      );
+    const actualCountsByMonth = new Map(
+      fiscalMonths.map((month) => [month.format("YYYY-MM"), 0]),
+    );
+
+    consolidatedMeetingRevenue.forEach((item) => {
+      const revenueDate = dayjs(item.date);
+      if (!revenueDate.isValid()) return;
+
+      const monthKey = revenueDate.format("YYYY-MM");
+      if (!actualCountsByMonth.has(monthKey)) return;
+      actualCountsByMonth.set(
+        monthKey,
+        (actualCountsByMonth.get(monthKey) || 0) + 1,
+      );
+    });
+
+    const completedActualMonths = fiscalMonths.filter((month) =>
+      isActualMonthAvailable(month),
+    );
+    const actualClientTotal = completedActualMonths.reduce(
+      (total, month) =>
+        total + (actualCountsByMonth.get(month.format("YYYY-MM")) || 0),
+      0,
+    );
+    const projectedMonthlyClientCount = completedActualMonths.length
+      ? Math.round(actualClientTotal / completedActualMonths.length)
+      : 0;
+
+    return fiscalMonths.map((month) =>
+      isActualMonthAvailable(month)
+        ? actualCountsByMonth.get(month.format("YYYY-MM")) || 0
+        : projectedMonthlyClientCount,
+    );
+  }, [consolidatedMeetingRevenue, dashboardView, selectedFY]);
+  const dashboardAxisScale = useMemo(() => {
+    const highestValue = Math.max(
+      0,
+      ...dashboardGraphData.map((item) => getNumericAmount(item.taxable)),
+    );
+    if (highestValue <= 0) {
+      return { max: 600000, step: 200000, tickAmount: 3 };
+    }
+
+    const rawStep = highestValue / 3;
+    const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+    const normalizedStep = rawStep / magnitude;
+    const niceFactor = [1, 2, 5, 10].find(
+      (factor) => normalizedStep <= factor,
+    );
+    const step = (niceFactor || 10) * magnitude;
+    const max = Math.max(step, Math.ceil(highestValue / step) * step);
+
+    return { max, step, tickAmount: Math.round(max / step) };
+  }, [dashboardGraphData]);
+  const dashboardAmountScale = useMemo(() => {
+    const highestValue = Math.max(
+      0,
+      ...dashboardGraphData.map((item) => getNumericAmount(item.taxable)),
+    );
+
+    if (highestValue >= 10000000) {
+      return { divisor: 10000000, title: "Amount In Crores (INR)" };
+    }
+    if (highestValue >= 100000) {
+      return { divisor: 100000, title: "Amount In Lakhs (INR)" };
+    }
+    if (highestValue >= 1000) {
+      return { divisor: 1000, title: "Amount In Thousands (INR)" };
+    }
+    return { divisor: 1, title: "Amount (INR)" };
+  }, [dashboardGraphData]);
   const maxMeetingAmount = useMemo(
     () =>
       selectedFiscalYearRevenue.reduce(
@@ -755,20 +1025,109 @@ const DayPassInvoiceFields = ({ revenue }) => {
     },
     colors: ["#2196F3"],
   };
+  const dashboardOptions = {
+    dataLabels: {
+      enabled: true,
+      formatter: function (val) {
+        const scaledValue =
+          Math.floor(
+            (Number(val) / dashboardAmountScale.divisor) * 100,
+          ) / 100;
+        return scaledValue.toFixed(2).replace(".", ",");
+      },
+      style: {
+        fontSize: "10px",
+        fontWeight: "bold",
+        colors: ["#1E3D73"],
+      },
+      offsetY: -22,
+    },
+    yaxis: {
+      min: 0,
+      max: dashboardAxisScale.max,
+      tickAmount: dashboardAxisScale.tickAmount,
+      forceNiceScale: false,
+      title: {
+        text: dashboardAmountScale.title,
+        style: { color: "#1E3D73" },
+      },
+      labels: {
+        style: { colors: "#1E3D73" },
+        formatter: (val) =>
+          Number(val / dashboardAmountScale.divisor).toLocaleString("en-IN", {
+            maximumFractionDigits: 1,
+          }),
+      },
+    },
+    xaxis: {
+      labels: {
+        style: { colors: "#1E3D73" },
+      },
+    },
+    tooltip: {
+      enabled: true,
+      custom: ({ series, seriesIndex, dataPointIndex, w }) => {
+        const label =
+          w?.globals?.categoryLabels?.[dataPointIndex] ||
+          w?.config?.xaxis?.categories?.[dataPointIndex] ||
+          "";
+        const seriesName =
+          w?.globals?.seriesNames?.[seriesIndex] || "Meeting Room";
+        const value = series?.[seriesIndex]?.[dataPointIndex] || 0;
+        const color = w?.globals?.colors?.[seriesIndex] || "#3cb37180";
+        const revenueLabel =
+          seriesName === "Balance KRA Target"
+            ? "Projected Revenue"
+            : "Booked Revenue";
+
+        return `
+          <div style="min-width: 160px; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18); border: 1px solid #e5e7eb;">
+            <div style="background: #eef2f6; color: #1f2937; font-size: 12px; padding: 8px 12px; border-bottom: 1px solid #dbe1e8;">
+              ${label}
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 12px; color: #111827;">
+              <span style="width: 12px; height: 12px; border-radius: 999px; background: ${color}; display: inline-block;"></span>
+              <span>${revenueLabel}:</span>
+              <span style="font-weight: 700;">₹ ${inrFormat(value)}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; font-size: 12px; color: #111827;">
+              <span aria-hidden="true">&#128101;</span>
+              <span>${dashboardClientLabel}:</span>
+              <span style="font-weight: 700;">${dashboardMonthlyClientCounts[dataPointIndex] || 0}</span>
+            </div>
+          </div>
+        `;
+      },
+    },
+    plotOptions: {
+      bar: {
+        columnWidth: "40%",
+        borderRadius: 5,
+        dataLabels: { position: "top" },
+      },
+    },
+    legend: {
+      labels: { colors: "#1E3D73" },
+    },
+    colors: ["#3cb37180", "#787878"],
+  };
 
   return (
     <div className="flex flex-col gap-4">
       {isMeetingsLoading ? (
-        <div className="flex h-72 justify-center items-center">
-          <CircularProgress />
-        </div>
+        <SalesDashboardPageSkeleton
+          chartTitle={showChart ? (revenueKind === "day-pass" ? "ANNUAL MONTHLY DAY PASS REVENUES" : "ANNUAL MONTHLY MEETINGS REVENUES") : undefined}
+          tableTitle={!graphOnly ? (revenueKind === "day-pass" ? "DAY PASS REVENUE" : "MEETING REVENUE") : undefined}
+        />
       ) : isError ? (
         <div className="text-red-600 text-center py-8">
           Failed to fetch meeting revenue data. {error?.message || ""}
         </div>
       ) : !hasData ? (
         <div className="text-gray-500 text-center py-8">
-          No meeting revenue data available.
+          {revenueKind === "day-pass"
+            ? "No day pass revenue data available."
+            : "No meeting revenue data available."}
         </div>
       ) : (
         <>
@@ -783,20 +1142,59 @@ const DayPassInvoiceFields = ({ revenue }) => {
           /> */}
            {showChart && (
             <FyBarGraph
-              data={graphData}
+              key={
+                dashboardView
+                  ? "meeting-room-dashboard-revenues"
+                  : `${revenueKind}-revenues`
+              }
+              chartId={
+                dashboardView
+                  ? "meeting-room-dashboard-revenues"
+                  : `${revenueKind}-revenues`
+              }
+              data={dashboardView ? dashboardGraphData : graphData}
               dateKey="date"
               valueKey="taxable"
-              graphTitle="ANNUAL MONTHLY MEETINGS REVENUES"
-              chartOptions={options}
+              graphTitle={
+                dashboardView ? (
+                  <span className="inline-flex items-baseline gap-2 whitespace-nowrap leading-none text-[#1E3D73]">
+                    <BiznestHeaderLogo />
+                    <span className="inline-flex items-baseline leading-none">
+                      {`${dashboardTitle} - ${selectedFY}`}
+                    </span>
+                  </span>
+                ) : (
+                  revenueKind === "day-pass"
+                    ? "ANNUAL MONTHLY DAY PASS REVENUES"
+                    : "ANNUAL MONTHLY MEETINGS REVENUES"
+                )
+              }
+              chartOptions={dashboardView ? dashboardOptions : options}
               selectedFY={selectedFY}
               onSelectedFYChange={setSelectedFY}
               disableHoverCrosshair
+              hideYearNavigation={dashboardView}
+              borderColor={dashboardView ? "#1E3D73" : undefined}
+              bodyBorderColor={dashboardView ? "#9FB2CF" : undefined}
+              headerRightContent={
+                dashboardView ? (
+                  <div className="flex items-center justify-center gap-2 rounded-lg border border-[#aec6fb] bg-[#dbe4ff] px-3 py-2 text-body font-pmedium uppercase text-[#274784]">
+                    <span>Projection:</span>
+                    <span>
+                      {inrFormat(
+                        dashboardGraphSummary.income +
+                          dashboardGraphSummary.projected,
+                      )}
+                    </span>
+                  </div>
+                ) : undefined
+              }
             />
           )}
 
-          <WidgetTable
+          {!graphOnly && <WidgetTable
             data={visibleRevenueData}
-            headerActions={
+            summaryContent={
               !showChart ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <Chip
@@ -816,21 +1214,27 @@ const DayPassInvoiceFields = ({ revenue }) => {
                       },
                     }}
                   />
-                  <PrimaryButton
-                    title="Manage Meeting"
-                    handleSubmit={() =>
-                      navigate(
-                        "/app/dashboard/finance-dashboard/mix-bag/manage-meetings/external-clients",
-                      )
-                    }
-                  />
                 </div>
               ) : null
             }
+            headerActions={!showChart ? (
+              <PrimaryButton
+                title="Manage Meeting"
+                handleSubmit={() =>
+                  navigate(
+                    `/app/dashboard/finance-dashboard/mix-bag/manage-meetings/${revenueKind === "day-pass" ? "day-pass" : "external-clients"}`,
+                  )
+                }
+              />
+            ) : null}
               tableTitle={
               showChart
-                ? "Monthly Revenue with Client Details"
-                : "Meeting Revenue Client Invoicing"
+                ? revenueKind === "day-pass"
+                  ? "Monthly Day Pass Revenue with Client Details"
+                  : "Monthly Revenue with Client Details"
+                : revenueKind === "day-pass"
+                  ? "Day Pass Revenue Client Invoicing"
+                  : "Meeting Revenue Client Invoicing"
             }
            // tableTitle={"Monthly Revenue with Client Details"}
             dateColumn={"date"}
@@ -893,7 +1297,9 @@ const DayPassInvoiceFields = ({ revenue }) => {
               // { headerName: "Particulars", field: "particulars", width: 200 },
               // { headerName: "Units / Hours", field: "unitsOrHours" },
               { headerName: "Client Name", field: "clientName" },
-              { headerName: "Meeting Type", field: "meetingType" },
+              ...(revenueKind === "meetings"
+                ? []
+                : [{ headerName: "Meeting Type", field: "meetingType" }]),
               {
                 headerName: "Taxable (INR)",
                 field: "taxable",
@@ -1030,7 +1436,7 @@ const DayPassInvoiceFields = ({ revenue }) => {
                 ),
               },
             ]}
-          />
+          />}
           <MuiModal
            // title="Meeting Revenue Details" 
              title={selectedRevenue?.source === "day-pass" ? "Visitor Revenue Detail" : "Meeting Revenue Details"}  
@@ -1053,15 +1459,20 @@ const DayPassInvoiceFields = ({ revenue }) => {
                 />
                 <DetalisFormatted
                   title="Date"
-                  detail={humanDate(selectedRevenue.date)}
+                  detail={formatMeetingDateRange({
+                    date: selectedRevenue.date,
+                    startDate: selectedRevenue.meetingStartDate,
+                    endDate: selectedRevenue.meetingEndDate,
+                    bookingSlots: selectedRevenue.meetingBookingSlots,
+                    startTime: selectedRevenue.meetingStartTime,
+                    endTime: selectedRevenue.meetingEndTime,
+                  })}
                 />
-                <DetalisFormatted
-                  title="Time"
-                  detail={selectedRevenue.meetingTimeLabel || "N/A"}
-                />
-                <DetalisFormatted
-                  title="Duration"
-                  detail={selectedRevenue.meetingDurationLabel || "N/A"}
+                <MeetingTimeDetails
+                  startTime={selectedRevenue.meetingStartTime}
+                  endTime={selectedRevenue.meetingEndTime}
+                  extendTime={selectedRevenue.meetingExtendTime}
+                  duration={selectedRevenue.meetingDurationLabel || "N/A"}
                 />
                 <DetalisFormatted
                   title="Status"

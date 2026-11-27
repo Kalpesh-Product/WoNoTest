@@ -35,6 +35,11 @@ const emptyFormValues = {
 const formatDate = (value) => dayjs(value).format("DD-MM-YYYY");
 const formatDateTime = (value) =>
   value ? dayjs(value).format("DD-MM-YYYY, hh:mm A") : "";
+const formatWholeNumber = (value) => {
+  if (value === null || value === undefined || value === "") return "";
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? String(Math.round(numericValue)) : "";
+};
 // const isPreviousDate = (value) => dayjs(value).isBefore(dayjs(), "day");
 
 
@@ -163,6 +168,7 @@ const MaintainanceDtcEnergyReadingDaily = () => {
   const axiosPrivate = useAxiosPrivate();
   const { auth } = useAuth();
   const [readings, setReadings] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [filterDate, setFilterDate] = useState(
     dayjs().format("YYYY-MM-DD"),
   );
@@ -191,10 +197,12 @@ const MaintainanceDtcEnergyReadingDaily = () => {
 
   useEffect(() => {
     let active = true;
+    setIsLoading(true);
     axiosPrivate
       .get(DTC_ENERGY_DAILY_GET_API, { params: { date: filterDate } })
       .then(({ data }) => active && setReadings(data.data || []))
-      .catch((error) => toast.error(error.response?.data?.message || "Unable to load readings"));
+      .catch((error) => toast.error(error.response?.data?.message || "Unable to load readings"))
+      .finally(() => { if (active) setIsLoading(false); });
     return () => {
       active = false;
     };
@@ -406,18 +414,21 @@ const MaintainanceDtcEnergyReadingDaily = () => {
       headerName: "Last Reading",
       flex: 1,
       minWidth: 160,
+      valueFormatter: (params) => formatWholeNumber(params.value),
     },
     {
       field: "currentReading",
       headerName: "New Reading",
       flex: 1,
       minWidth: 160,
+      valueFormatter: (params) => formatWholeNumber(params.value),
     },
     {
       field: "consumption",
       headerName: "Consumption (KWH)",
       flex: 1,
       minWidth: 170,
+      valueFormatter: (params) => formatWholeNumber(params.value),
     },
     { field: "addedBy", headerName: "Added By", flex: 1, minWidth: 150 },
     { field: "dateDisplay", headerName: "Added At", flex: 1, minWidth: 180 },
@@ -482,6 +493,7 @@ const MaintainanceDtcEnergyReadingDaily = () => {
       <PageFrame>
         <div className="flex flex-col gap-5">
           <AgTable
+            loading={isLoading}
             data={tableData}
             search={true}
             columns={columns}
@@ -489,10 +501,10 @@ const MaintainanceDtcEnergyReadingDaily = () => {
             buttonTitle="Add Reading"
             handleClick={openAddModal}
             disabled={isAddReadingDisabled}
-            headerActions={
-              <div className="order-first">
+            titleRightContent={
+              <div>
                 <Chip
-                  label={`TOTAL CONSUMPTION : ${totalConsumption}`}
+                  label={`TOTAL CONSUMPTION : ${formatWholeNumber(totalConsumption)}`}
                   sx={{
                     backgroundColor: "#dfe8ff",
                     color: "#1f3f7a",
@@ -510,9 +522,10 @@ const MaintainanceDtcEnergyReadingDaily = () => {
               </div>
             }
             exportData
-            hideFilter
-            headerBottomContent={
-              <div className="flex w-full justify-center pt-2 pb-4">
+            hideFilter={false}
+            showDateControls={false}
+            toolbarDateControls={
+              <div className="flex justify-center">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -669,7 +682,7 @@ const MaintainanceDtcEnergyReadingDaily = () => {
                         <TextField
                           size="small"
                           fullWidth
-                          value={row.previousReading}
+                          value={formatWholeNumber(row.previousReading)}
                           disabled
                           sx={modalFieldSx}
                         />
@@ -698,7 +711,7 @@ const MaintainanceDtcEnergyReadingDaily = () => {
                         <TextField
                           size="small"
                           fullWidth
-                          value={row.consumption}
+                          value={formatWholeNumber(row.consumption)}
                           disabled
                           sx={modalFieldSx}
                         />
@@ -815,6 +828,7 @@ const MaintainanceDtcEnergyReadingDaily = () => {
                 render={({ field }) => (
                   <TextField
                     {...field}
+                    value={formatWholeNumber(field.value)}
                     label="Last Reading"
                     type="number"
                     fullWidth
@@ -844,7 +858,7 @@ const MaintainanceDtcEnergyReadingDaily = () => {
 
               <TextField
                 label="Consumption (KWH)"
-                value={editConsumption}
+                value={formatWholeNumber(editConsumption)}
                 fullWidth
                 size="small"
                 disabled
@@ -882,15 +896,15 @@ const MaintainanceDtcEnergyReadingDaily = () => {
               <DetalisFormatted title="Meter No" detail={selectedReading.meterNo || "-"} />
               <DetalisFormatted
                 title="Last Reading"
-                detail={selectedReading.previousReading ?? "-"}
+                detail={formatWholeNumber(selectedReading.previousReading) || "-"}
               />
               <DetalisFormatted
                 title="New Reading"
-                detail={selectedReading.currentReading ?? "-"}
+                detail={formatWholeNumber(selectedReading.currentReading) || "-"}
               />
               <DetalisFormatted
                 title="Consumption (KWH)"
-                detail={selectedReading.consumption ?? "-"}
+                detail={formatWholeNumber(selectedReading.consumption) || "-"}
               />
               <DetalisFormatted title="Added By" detail={selectedReading.addedBy || "-"} />
               <DetalisFormatted

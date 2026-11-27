@@ -3,9 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { CgProfile } from "react-icons/cg";
 import { MdFormatListBulleted } from "react-icons/md";
 import { RiArchiveDrawerLine, RiPagesLine } from "react-icons/ri";
+import { Skeleton } from "@mui/material";
 import Card from "../../components/Card";
 import DonutChart from "../../components/graphs/DonutChart";
 import PieChartMui from "../../components/graphs/PieChartMui";
+import { SingleLineLegend } from "../../components/graphs/SectorLegend";
 import FyBarGraphCount from "../../components/graphs/FyBarGraphCount";
 import WidgetSection from "../../components/WidgetSection";
 import { PERMISSIONS } from "../../constants/permissions";
@@ -42,7 +44,7 @@ const PrintoutDashboard = () => {
   const axios = useAxiosPrivate();
   const userPermissions = auth?.user?.permissions?.permissions || [];
 
-  const { data: printouts = [] } = useQuery({
+  const { data: printouts = [], isLoading: isPrintoutsLoading } = useQuery({
     queryKey: ["printouts"],
     queryFn: async () => {
       const response = await axios.get("/api/printout");
@@ -137,14 +139,31 @@ const unitWisePrintoutData = useMemo(() => {
   }, [printouts]);
 
   const clientWiseQuantityLabels = clientWiseQuantityData.map((item) => item.client);
+  const clientWiseQuantityColors = [
+    "#FFB946",
+    "#54C4A7",
+    "#6A5ACD",
+    "#FF4D4F",
+    "#00C49F",
+    "#4BC0C0",
+    "#9966FF",
+  ];
   const clientWiseQuantityPieData = clientWiseQuantityData.map((item) => ({
     label: item.client,
     value: item.quantity,
   }));
+  // Single-line legend with the same text formatting as the other dashboard charts
+  const clientWiseQuantityLegend = (
+    <SingleLineLegend
+      labels={clientWiseQuantityLabels}
+      colors={clientWiseQuantityColors}
+      maxLabelWidth={110}
+    />
+  );
   const clientWiseQuantityPieOptions = {
     labels: clientWiseQuantityLabels,
     legend: {
-      position: "bottom",
+      show: false,
     },
     tooltip: {
       y: {
@@ -159,15 +178,7 @@ const unitWisePrintoutData = useMemo(() => {
       type: "pie",
       fontFamily: "Poppins-Regular",
     },
-    colors: [
-      "#FFB946",
-      "#54C4A7",
-      "#6A5ACD",
-      "#FF4D4F",
-      "#00C49F",
-      "#4BC0C0",
-      "#9966FF",
-    ],
+    colors: clientWiseQuantityColors,
   };
 
   const canViewMonthlyTotalPrintout = userPermissions.includes(
@@ -200,6 +211,7 @@ const canViewClientWiseQuantity = userPermissions.includes(
       titleLabel: "Client Wise Printout",
       data: clientWiseQuantityPieData,
       options: clientWiseQuantityPieOptions,
+      customLegend: clientWiseQuantityLegend,
     },
   ].filter(Boolean);
   // const graphConfigs = [
@@ -220,7 +232,7 @@ const canViewClientWiseQuantity = userPermissions.includes(
     <div className="flex flex-col gap-4 p-4 pb-20">
        {canViewMonthlyTotalPrintout && (
         <div className="w-full flex-none overflow-hidden">
-          <FyBarGraphCount
+          {isPrintoutsLoading ? <Skeleton variant="rounded" width="100%" height={360} /> : <FyBarGraphCount
             data={printoutGraphData}
             dateKey="takenAt"
             groupKey="printoutLegend"
@@ -234,7 +246,7 @@ const canViewClientWiseQuantity = userPermissions.includes(
               },
               colors: ["#2196F3"],
             }}
-          />
+          />}
         </div>
       )}
       <div
@@ -246,7 +258,9 @@ const canViewClientWiseQuantity = userPermissions.includes(
               : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
         } relative z-10 mt-4 flex-none pb-2`}
       >
-        {allowedCards.map((card) => (
+        {isPrintoutsLoading && allowedCards.length > 0 ? Array.from({ length: allowedCards.length }, (_, index) => (
+          <Skeleton key={`printout-card-${index}`} variant="rounded" height={150} />
+        )) : allowedCards.map((card) => (
           <Card
             key={card.title}
             title={card.title}
@@ -270,24 +284,31 @@ const canViewClientWiseQuantity = userPermissions.includes(
                 title={chart.title}
                 titleLabel={chart.titleLabel}
                 border
+                autoHeight
               >
-                {chart.chartType === "pie" ? (
-                  <PieChartMui
-                    data={chart.data}
-                    options={chart.options}
-                    width={500}
-                    height={320}
-                    centerAlign
-                  />
-                ) : (
-                  <DonutChart
-                    centerLabel="Quantity"
-                    labels={chart.labels}
-                    colors={chart.colors}
-                    series={chart.series}
-                    tooltipValue={chart.tooltipValue}
-                  />
-                )}
+                <div className="pt-3">
+                  {isPrintoutsLoading ? (
+                    <Skeleton variant="rounded" width="100%" height={320} />
+                  ) : chart.chartType === "pie" ? (
+                    <PieChartMui
+                      data={chart.data}
+                      options={chart.options}
+                      width={440}
+                      height={320}
+                      customChartAreaHeight={286}
+                      customLegend={chart.customLegend}
+                      centerAlign
+                    />
+                  ) : (
+                    <DonutChart
+                      centerLabel="Quantity"
+                      labels={chart.labels}
+                      colors={chart.colors}
+                      series={chart.series}
+                      tooltipValue={chart.tooltipValue}
+                    />
+                  )}
+                </div>
               </WidgetSection>
             ))}
           </div>

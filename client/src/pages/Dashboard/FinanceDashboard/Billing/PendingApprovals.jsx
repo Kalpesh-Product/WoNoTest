@@ -1,9 +1,10 @@
+import { useFinanceNavigate as useNavigate } from "../financeDashboard1";
 import React, { useEffect, useState } from "react";
 import AgTable from "../../../../components/AgTable";
 import ThreeDotMenu from "../../../../components/ThreeDotMenu";
 import MuiModal from "../../../../components/MuiModal";
 import { Controller, useForm } from "react-hook-form";
-import { Box, CircularProgress, IconButton, TextField } from "@mui/material";
+import { Box, IconButton, Skeleton, TextField } from "@mui/material";
 import PrimaryButton from "../../../../components/PrimaryButton";
 import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ import { inrFormat } from "../../../../utils/currencyFormat";
 import { toast } from "sonner";
 import { queryClient } from "../../../../main";
 import { IoCloseCircleOutline } from "react-icons/io5";
-import { useNavigate } from "react-router-dom";
+
 import { useDispatch } from "react-redux";
 import { setVoucherDetails } from "../../../../redux/slices/financeSlice";
 import PageFrame from "../../../../components/Pages/PageFrame";
@@ -127,7 +128,7 @@ const PendingApprovals = () => {
           <>
             {isRejectPending ? (
               <div className="h-10 flex justify-center items-center">
-                <CircularProgress />
+                <Skeleton variant="rounded" width={96} height={24} />
               </div>
             ) : (
               <div className="h-10 flex items-center gap-3">
@@ -174,6 +175,7 @@ const PendingApprovals = () => {
     <div>
       <PageFrame>
         <YearWiseTable
+          loading={isPendingLoading}
           dateColumn={"date"}
           search={true}
           tableTitle={"Pending Approvals Voucher"}
@@ -243,6 +245,10 @@ const PendingApprovals = () => {
               <DetalisFormatted
                 title="Department"
                 detail={selectedBudget.department}
+              />
+              <DetalisFormatted
+                title="Vendor"
+                detail={selectedBudget.vendor?.companyName || selectedBudget.vendor?.name || "-"}
               />
 
               <DetalisFormatted title="Unit" detail={selectedBudget.unitName} />

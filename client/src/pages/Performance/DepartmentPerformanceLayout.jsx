@@ -6,24 +6,34 @@ import useAuth from "../../hooks/useAuth";
 
 const DepartmentPerformanceLayout = () => {
   const location = useLocation();
+  const modulePath = location.pathname.startsWith("/app/kra-kpa")
+    ? "/app/kra-kpa"
+    : "/app/performance";
   const { overallType, department, memberWiseType } = useParams();
   const { auth } = useAuth();
   const roleTitles =
     auth?.user?.role?.map((role) => role?.roleTitle?.toLowerCase()) || [];
+  const isManager = roleTitles.some((role) => role.includes("manager"));
+  const isHr = roleTitles.some((role) => /^hr(?:\s|$)/.test(role));
+  const isTopManagement =
+    roleTitles.includes("top management") ||
+    auth?.user?.departments?.some(
+      (item) => item?.name?.trim().toLowerCase() === "top management",
+    );
   const selectedMember = useSelector((state) => state.performance.selectedMember);
    const isDepartmentKraMemberWiseRoute = location.pathname.includes("/department-KRA/member-wise-KRA");
   const isDepartmentKpaMemberWiseRoute = location.pathname.includes("/department-KPA/member-wise-KPA");
   const isMemberHierarchyRoute = Boolean(overallType && memberWiseType);
   const isAssignRoute = location.pathname.includes("/assign-KRA-KPA");
   const basePath = isDepartmentKraMemberWiseRoute
-       ? "/app/performance/department-KRA/member-wise-KRA"
+       ? `${modulePath}/department-KRA/member-wise-KRA`
     : isDepartmentKpaMemberWiseRoute
-      ? "/app/performance/department-KPA/member-wise-KPA"
+      ? `${modulePath}/department-KPA/member-wise-KPA`
     : isMemberHierarchyRoute
-    ? `/app/performance/department-wise/${overallType}/${memberWiseType}`
+    ? `${modulePath}/department-wise/${overallType}/${memberWiseType}`
     : isAssignRoute
-      ? "/app/performance/assign-KRA-KPA"
-    : `/app/performance/${department}`;
+      ? `${modulePath}/assign-KRA-KPA`
+    : `${modulePath}/${department}`;
 
 const isMemberWiseKpaFlow = location.pathname.includes("/department-KPA/member-wise-KPA");
   const isMemberWiseKraFlow = location.pathname.includes("/department-KRA/member-wise-KRA");
@@ -63,10 +73,44 @@ const isMemberWiseKpaFlow = location.pathname.includes("/department-KPA/member-w
       permission: PERMISSIONS.PERFORMANCE_INDIVIDUAL_KRA.value,
     },
     {
-      label: "Individual Monthly KPA",
+      label:
+        modulePath === "/app/kra-kpa"
+          ? "Self KPA"
+          : "Individual Monthly KPA",
       path: "individual-Monthly-KPA",
-      permission: PERMISSIONS.PERFORMANCE_INDIVIDUAL_KPA.value,
+      permission:
+        modulePath === "/app/kra-kpa"
+          ? PERMISSIONS.KRAKPA_INDIVIDUAL_MONTHLY_KPA.value
+          : PERMISSIONS.PERFORMANCE_INDIVIDUAL_KPA.value,
     },
+    ...(modulePath === "/app/kra-kpa" ? [{
+      label: "Self KRA",
+      path: "self-KRA",
+      permission: PERMISSIONS.KRAKPA_SELF_KRA.value,
+    }, {
+      label: "Due Task",
+      path: "due-task",
+      permission: PERMISSIONS.KRAKPA_DUE_TASK.value,
+    }, {
+      label: "Daily Logs",
+      path: "daily-logs",
+      permission: PERMISSIONS.KRAKPA_DAILY_LOGS.value,
+    }, ...(isManager || isTopManagement || isHr ? [{
+      label: "Pending Approvals",
+      path: "pending-approvals",
+      permission: PERMISSIONS.KRAKPA_PENDING_APPROVALS.value,
+    }] : []),
+    {
+      label: "KPA Rating",
+      path: "kpa-rating",
+      permission: PERMISSIONS.KRAKPA_KPA_RATING.value,
+    },
+    {
+      label: "Daily Logs Rating",
+      path: "daily-logs-rating",
+      permission: PERMISSIONS.KRAKPA_DAILY_LOGS_RATING.value,
+    },
+    ] : []),
     {
       label: "Team Daily KRA",
       path: "team-Daily-KRA",
@@ -92,7 +136,14 @@ const isMemberWiseKpaFlow = location.pathname.includes("/department-KPA/member-w
 //     : isMemberWiseKraFlow
 //       ? "daily-KRA"
 //       : visibleTabs[0]?.path || "daily-KRA";
- const visibleTabs = isAssignRoute
+ const visibleTabs = modulePath === "/app/kra-kpa" && isMemberWiseKpaFlow
+    ? tabs.filter((tab) =>
+        tab.path === "individual-Monthly-KPA" ||
+        tab.path === "self-KRA" ||
+        tab.path === "due-task" ||
+        tab.path === "daily-logs"
+      )
+    : isAssignRoute
     ? tabs.filter(
         (tab) => tab.path === "team-Daily-KRA" || tab.path === "team-Monthly-KPA"
       )
@@ -110,7 +161,9 @@ const isMemberWiseKpaFlow = location.pathname.includes("/department-KPA/member-w
         ? tabs.filter((tab) => tab.path.toLowerCase().includes("kra"))
         : tabs;
 
-  const defaultTabPath = isAssignRoute
+  const defaultTabPath = modulePath === "/app/kra-kpa" && isMemberWiseKpaFlow
+    ? "individual-Monthly-KPA"
+    : isAssignRoute
     ? "team-Daily-KRA"
     //    : isMemberWiseKpaFlow && canManageTeam && selectedMemberId && !isManagerViewingOwnMemberRow
     //   ? "individual-Monthly-KPA"
@@ -130,6 +183,7 @@ const isMemberWiseKpaFlow = location.pathname.includes("/department-KPA/member-w
       basePath={basePath}
       defaultTabPath={defaultTabPath}
       tabs={visibleTabs}
+      fitTabLabels={modulePath === "/app/kra-kpa"}
       hideTabsCondition={(pathname) =>
         pathname.includes("vendor/") || pathname.endsWith("/assign-KRA-KPA")
       }

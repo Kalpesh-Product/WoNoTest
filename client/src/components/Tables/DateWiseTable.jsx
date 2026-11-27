@@ -9,6 +9,8 @@ const DateWiseTable = ({
   data = [],
   columns = [],
   dateColumn,
+  hideFilter = false,
+  search = true,
   checkbox,
   tableTitle,
   buttonTitle,
@@ -37,6 +39,7 @@ const DateWiseTable = ({
         dateSet.add(date.format("D-MMM-YYYY"));
       }
     });
+    if (!dateSet.size && dateColumn) dateSet.add(dayjs().format("D-MMM-YYYY"));
     return Array.from(dateSet).sort(
       (a, b) =>
         dayjs(a, "D-MMM-YYYY").toDate() - dayjs(b, "D-MMM-YYYY").toDate()
@@ -94,24 +97,7 @@ const DateWiseTable = ({
     });
   }, [columns, formatTime]);
 
-  return (
-    <div ref={ref} className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <span className="text-title text-primary font-pmedium uppercase">
-          {tableTitle}
-        </span>
-        <div className="flex items-center gap-4">
-          {buttonTitle && (
-            <div>
-              <PrimaryButton title={buttonTitle} handleSubmit={handleSubmit} />
-            </div>
-          )}
-               {exportData && (
-            <PrimaryButton title={"Export"} handleSubmit={handleExportPass} />
-          )}
-        </div>
-      </div>
-        <div className="flex w-full justify-center">
+  const dateControls = (<div className="flex w-full justify-center">
           {dateLabels.length > 0 && (
             <div className="flex justify-end items-center">
               <PrimaryButton
@@ -135,9 +121,26 @@ const DateWiseTable = ({
               />
             </div>
           )}
+        </div>);
+  const exportControls = (<>{exportData && (
+            <PrimaryButton title={"Export"} handleSubmit={handleExportPass} />
+          )}</>);
+  return (
+    <div ref={ref} className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <span className="text-title text-primary font-pmedium uppercase">
+          {tableTitle}
+        </span>
+        <div className="flex items-center gap-4">
         </div>
+      </div>
 
       <AgTable
+        showDateControls={false}
+        toolbarDateControls={dateControls}
+        exportAction={exportControls}
+        buttonTitle={buttonTitle}
+        handleClick={handleSubmit}
         key={key}
         tableRef={agGridRef}
         tableHeight={350}
@@ -146,8 +149,8 @@ const DateWiseTable = ({
         checkAll={checkAll}
         columns={formattedColumns}
         data={filteredData.map((item, index) => ({ ...item, srno: index + 1 }))}
-        hideFilter={filteredData.length <= 9}
-        search={filteredData.length >= 10}
+        hideFilter={hideFilter}
+        search={search}
       />
     </div>
   );

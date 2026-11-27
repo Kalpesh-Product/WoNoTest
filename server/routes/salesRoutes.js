@@ -1,9 +1,31 @@
 const router = require("express").Router();
 const upload = require("../config/multerConfig");
+const { getWebsiteLeads, updateBizNestLead, getLeadEditHistory } = require("../controllers/salesControllers/websiteLeadsController");
+const {
+  requirePartnershipAccess,
+  getPartnership,
+  createPartnership,
+  updatePartnership,
+  updatePartnershipStatus,
+  getEnquiryEditHistory,
+  updateWebsitePartnership,
+  updateWebsiteSubmission,
+  getWebsitePartnership,
+} = require("../controllers/salesControllers/partnershipControllers");
+
+router.get("/partnership", requirePartnershipAccess, getPartnership);
+router.post("/partnership", requirePartnershipAccess, upload.single("presentation"), createPartnership);
+router.get("/partnership/website", requirePartnershipAccess, getWebsitePartnership);
+router.get("/partnership/history/:source/:id", requirePartnershipAccess, getEnquiryEditHistory);
+router.patch("/partnership/website/:kind/:id", requirePartnershipAccess, updateWebsiteSubmission);
+router.patch("/partnership/website/:id", requirePartnershipAccess, updateWebsitePartnership);
+router.patch("/partnership/:id", requirePartnershipAccess, upload.single("presentation"), updatePartnership);
+router.patch("/partnership/:id/status", requirePartnershipAccess, updatePartnershipStatus);
 
 const {
   createCoworkingClient,
   getCoworkingClients,
+  getCoworkingClientHistory,
   bulkInsertCoworkingClients,
   uploadClientOccupancyImage,
   updateCoworkingClient,
@@ -15,6 +37,9 @@ const {
 const {
   bulkInsertWorkationClients,
   getWorkationClients,
+  createWorkationClient,
+  updateWorkationClient,
+  updateWorkationClientStatus,
 } = require("../controllers/salesControllers/workationControllers");
 const {
   createClientService,
@@ -23,11 +48,14 @@ const {
 const {
   bulkInsertVirtualOfficeClients,
   updateVirtualOfficeClient,
+  getVirtualOfficeClientHistory,
   createVirtualOfficeClient,
   getVirtualOfficeClients,
   updateVirtualOfficeStatus,
   getVirtualOfficeClientsByMonth,
   bulkUpdateVirtualOfficeClients,
+  getVirtualOfficeSourcingOptions,
+  addVirtualOfficeSourcingOption,
 } = require("../controllers/salesControllers/virtualOfficeClientControllers");
 const {
   createLead,
@@ -40,7 +68,6 @@ const {
 const {
   getConsolidatedClients,
 } = require("../controllers/salesControllers/consolidatedClients");
-
 const {
   addRevenue,
   getRevenues,
@@ -65,6 +92,10 @@ const {
   getAlternateRevenues,
   bulkInsertAlternateRevenue,
   updateAlternateRevenueInvoice,
+  getAlternateClients,
+  createAlternateClient,
+  updateAlternateClient,
+  updateAlternateClientStatus,
 } = require("../controllers/salesControllers/alternateRevenuesControllers");
 
 const {
@@ -115,6 +146,7 @@ router.patch(
 );
 router.get("/consolidated-clients", getConsolidatedClients);
 router.get("/co-working-clients", getCoworkingClients);
+router.get("/co-working-clients/:clientId/history", getCoworkingClientHistory);
 router.patch("/co-working-client/:clientId/status", updateClientStatus);
 
 router.post(
@@ -142,8 +174,17 @@ router.post(
 
 //Virtual Office routes
 router.post("/onboard-virtual-office-client", createVirtualOfficeClient);
+router.get(
+  "/virtual-office/sourcing-options",
+  getVirtualOfficeSourcingOptions,
+);
+router.post(
+  "/virtual-office/sourcing-options",
+  addVirtualOfficeSourcingOption,
+);
 router.get("/virtual-office/clients", getVirtualOfficeClients);
 router.get("/virtual-office-clients", getVirtualOfficeClientsByMonth);
+router.get("/virtual-office/:id/history", getVirtualOfficeClientHistory);
 router.patch("/virtual-office/:id", updateVirtualOfficeClient);
 router.patch("/virtual-office/:id/status", updateVirtualOfficeStatus);
 router.post(
@@ -190,6 +231,10 @@ router.post(
 );
 
 router.get("/get-alternate-revenue", getAlternateRevenues);
+router.get("/get-alternate-clients", getAlternateClients);
+router.post("/alternate-clients", createAlternateClient);
+router.patch("/alternate-clients/:id", updateAlternateClient);
+router.patch("/alternate-clients/:id/status", updateAlternateClientStatus);
 router.patch(
   "/alternate-revenue-invoice",
   upload.single("client-invoice"),
@@ -234,6 +279,9 @@ router.post(
   bulkInsertWorkationClients,
 );
 router.get("/get-workation-clients", getWorkationClients);
+router.post("/workation-clients", createWorkationClient);
+router.patch("/workation-clients/:id", updateWorkationClient);
+router.patch("/workation-clients/:id/status", updateWorkationClientStatus);
 router.post("/create-workation-revenue", createWorkationRevenue);
 router.get("/consolidated-revenue", getConsolidatedRevenue);
 router.get("/simple-consolidated-revenue", getSimpleConsolidatedRevenue);
@@ -246,6 +294,9 @@ router.get("/services", getClientServices);
 router.post("/create-lead", createLead);
 router.patch("/edit-lead", editLead);
 router.get("/leads", getLeads);
+router.get("/leads/website", getWebsiteLeads);
+router.patch("/leads/website/biznest/:id", updateBizNestLead);
+router.get("/leads/history/:source/:id", getLeadEditHistory);
 router.post("/bulk-insert-leads", upload.single("leads"), bulkInsertLeads);
 
 //Desk routes

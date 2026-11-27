@@ -1,3 +1,4 @@
+import { useFinanceNavigate as useNavigate } from "../Dashboard/FinanceDashboard/financeDashboard1";
 import MeetingPaymentDetails from "../../components/MeetingPaymentDetails";
 import { isMeetingVisit } from "../../utils/isMeetingVisit";
 import DayPassPaymentDetails from "../../components/DayPassPaymentDetails";
@@ -32,7 +33,7 @@ import {
   PAGE_SIZE_OPTIONS,
 } from "../../constants/pagination";
 
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 const getStateName = (stateValue) => {
   if (!stateValue) return "N/A";
@@ -378,6 +379,7 @@ const ExternalClients = ({
     onSuccess: () => {
       toast.success("Payment details updated successfully");
       queryClient.invalidateQueries({ queryKey: ["clients"] });
+      queryClient.invalidateQueries({ queryKey: ["day-pass-booking-counts"] });
       handleClosePaymentModal();
     },
     onError: (error) => {
@@ -401,6 +403,9 @@ const ExternalClients = ({
     //   queryClient.invalidateQueries({ queryKey: ["clients"] });
     //   toast.success(data?.message || "Payment status updated");
      onSuccess: async (data, variables) => {
+      await queryClient.invalidateQueries({
+        queryKey: ["day-pass-booking-counts"],
+      });
       await queryClient.invalidateQueries({
         queryKey: [financeView ? "finance-day-pass" : "clients"],
       });
@@ -1037,14 +1042,17 @@ const ExternalClients = ({
           dateColumn={"dateOfVisit"}
           initialDateRange={initialClientDateRange}
           onDateFilterChange={handleClientDateFilterChange}
+          loading={isVisitorsData}
           data={[
-            ...Array.from(
-              new Map(
-                visitorsData
-                  .filter((visitor) => hasRole(visitor, "Client"))
-                  .map((visitor) => [String(visitor._id), visitor]),
-              ).values(),
-            )
+            ...(financeView
+              ? visitorsData.filter((visitor) => hasRole(visitor, "Client"))
+              : Array.from(
+                  new Map(
+                    visitorsData
+                      .filter((visitor) => hasRole(visitor, "Client"))
+                      .map((visitor) => [String(visitor._id), visitor]),
+                  ).values(),
+                ))
               .map((item, index) => {
                 const latestVisit =
                   Array.isArray(item?.externalVisits) &&

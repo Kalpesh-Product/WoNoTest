@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import BarGraph from "../../../../components/graphs/BarGraph";
 import { Accordion, AccordionSummary, AccordionDetails } from "@mui/material";
 import { IoIosArrowDown } from "react-icons/io";
@@ -12,29 +12,124 @@ const PROJECTED_UNIQUE_CLIENT_SERIES = [
   "Projected Virtual Office",
   "Projected Co-Working",
   "Projected External Meetings",
-  "Projected Open Desk",
+  "Projected Day Pass",
+  "Projected Workation",
+  "Projected Alternate",
 ];
 const ACTUAL_UNIQUE_CLIENT_SERIES = [
   "Virtual Office",
   "Co-Working",
   "External Meetings",
-  "Open Desk",
+  "Day Pass",
+  "Workation",
+  "Alternate",
 ];
+const ACTUAL_UNIQUE_CLIENT_SERIES_WITH_FLEXIBLE_DESK = [
+  "Co-Working",
+  "Flexible Desk",
+  "Virtual Office",
+  "External Meetings",
+  "Day Pass",
+  "Workation",
+  "Alternate",
+];
+const FLEXIBLE_DESK_UNIQUE_CLIENT_COLOR = "#5B9AA0";
 const PROJECTED_UNIQUE_CLIENT_COLORS = [
   "#3c3c3c",
   "#616161",
   "#787878",
   "#b4b4b4",
+  "#c4c4c4",
+  "#d4d4d4",
 ];
 const UNIQUE_CLIENT_COLOR_BY_SERIES = {
   "Co-Working": "#1E3D73",
+  "Flexible Desk": FLEXIBLE_DESK_UNIQUE_CLIENT_COLOR,
   "Virtual Office": "#80BF01",
-  "External Meetings": "#FFC300",
-  "Open Desk": "#00C8D7",
+  "External Meetings": "#D4AC6E",
+  "Day Pass": "#00C8D7",
+  Workation: "#36486B",
+  Alternate: "#4040A1",
   "Projected Co-Working": PROJECTED_UNIQUE_CLIENT_COLORS[0],
   "Projected Virtual Office": PROJECTED_UNIQUE_CLIENT_COLORS[1],
   "Projected External Meetings": PROJECTED_UNIQUE_CLIENT_COLORS[2],
-  "Projected Open Desk": PROJECTED_UNIQUE_CLIENT_COLORS[3],
+  "Projected Day Pass": PROJECTED_UNIQUE_CLIENT_COLORS[3],
+  "Projected Workation": PROJECTED_UNIQUE_CLIENT_COLORS[4],
+  "Projected Alternate": PROJECTED_UNIQUE_CLIENT_COLORS[5],
+};
+
+// Same verticals / colors / tooltip labels as the investor
+// "Monthly Income Breakdown Distribution" chart (FyBarGraphPercentage).
+const INVESTOR_ALL_CLIENT_VERTICALS = [
+  "Co-Working",
+  "Flexy Desk",
+  "Virtual Office",
+  "Meeting",
+  "Day Pass",
+  "Alternate",
+  "Workation",
+];
+const INVESTOR_ALL_CLIENT_COLORS = {
+  "Co-Working": "#365D96",
+  "Flexy Desk": "#0077B6",
+  "Virtual Office": "#80BF01",
+  Meeting: "#2196F3",
+  "Day Pass": "#F59E0B",
+  Alternate: "#4040A1",
+  Workation: "#36486B",
+};
+const INVESTOR_ALL_CLIENT_TOOLTIP_LABELS = {
+  "Co-Working": "Co-Working",
+  "Flexy Desk": "Flexy Desk",
+  "Virtual Office": "Virtual Office",
+  Meeting: "Meetings",
+  "Day Pass": "Day Pass",
+  Alternate: "Alternate",
+  Workation: "Workation",
+};
+const INVESTOR_PROJECTED_ALL_CLIENT_COLORS = [
+  "#3c3c3c",
+  "#525252",
+  "#616161",
+  "#787878",
+  "#9e9e9e",
+  "#b4b4b4",
+  "#d1d5db",
+];
+
+const getWholePercentages = (values) => {
+  const normalizedValues = values.map((value) => Math.max(Number(value) || 0, 0));
+  const total = normalizedValues.reduce((sum, value) => sum + value, 0);
+  if (!total) return normalizedValues.map(() => 0);
+
+  const exactPercentages = normalizedValues.map((value) => (value / total) * 100);
+  const percentages = exactPercentages.map(Math.floor);
+  let remainder = 100 - percentages.reduce((sum, value) => sum + value, 0);
+
+  exactPercentages
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((a, b) => b.fraction - a.fraction)
+    .forEach(({ index }) => {
+      if (remainder <= 0) return;
+      percentages[index] += 1;
+      remainder -= 1;
+    });
+
+  normalizedValues.forEach((value, index) => {
+    if (value <= 0 || percentages[index] > 0) return;
+
+    const donorIndex = percentages.reduce(
+      (largestIndex, percentage, candidateIndex) =>
+        percentage > percentages[largestIndex] ? candidateIndex : largestIndex,
+      0,
+    );
+    if (percentages[donorIndex] > 1) {
+      percentages[donorIndex] -= 1;
+      percentages[index] = 1;
+    }
+  });
+
+  return percentages;
 };
 
 const LeadsLayout = ({
@@ -48,8 +143,49 @@ const LeadsLayout = ({
   noOuterPadding = false,
   investorBlueStyle = false,
   investorTitleAmountChip = false,
+  titleAmountChip = false,
   hideFinancialYearControls = false,
+  actualMonthLag = 2,
+  virtualOfficeOnly = false,
+  focusedClientSeries = null,
+  virtualOfficeActualLegend = "Actual",
+  virtualOfficeProjectedLegend = "Projected",
+  virtualOfficeActualColor = "#80BF01",
+  virtualOfficeProjectedColor = "#9ca3af",
+  virtualOfficeProjectedClientCount = null,
+  virtualOfficeTooltipLabel,
+  virtualOfficeDataLabelsAbove = false,
+  onSelectedFinancialYearClientsCountChange,
+  showAllInvestorClientVerticals = false,
+  hideWorkationInAllInvestorVerticals = false,
+  includeFlexibleDeskSeries = false,
+  rankStacksByValue = false,
 }) => {
+  const singleSeriesOnly =
+    virtualOfficeOnly || Boolean(focusedClientSeries);
+  const focusedActualSeries = focusedClientSeries || "Virtual Office";
+  const focusedProjectedSeries = `Projected ${focusedActualSeries}`;
+  const useAllInvestorVerticals =
+    showAllInvestorClientVerticals && !singleSeriesOnly;
+  const allInvestorClientVerticals = useMemo(
+    () =>
+      hideWorkationInAllInvestorVerticals
+        ? INVESTOR_ALL_CLIENT_VERTICALS.filter(
+            (vertical) => vertical !== "Workation",
+          )
+        : INVESTOR_ALL_CLIENT_VERTICALS,
+    [hideWorkationInAllInvestorVerticals],
+  );
+  const resolvedActualSeriesNames = useAllInvestorVerticals
+    ? allInvestorClientVerticals
+    : includeFlexibleDeskSeries
+      ? ACTUAL_UNIQUE_CLIENT_SERIES_WITH_FLEXIBLE_DESK
+      : ACTUAL_UNIQUE_CLIENT_SERIES;
+  const resolvedProjectedSeriesNames = useAllInvestorVerticals
+    ? allInvestorClientVerticals
+        .filter((name) => name !== "Workation")
+        .map((name) => `Projected ${name}`)
+    : PROJECTED_UNIQUE_CLIENT_SERIES;
   const allClients = useMemo(
     () => data.flatMap((monthData) => monthData.clients || []),
     [data]
@@ -81,6 +217,17 @@ const LeadsLayout = ({
     return currentDate.month() >= 3 ? currentDate.year() : currentDate.year() - 1;
   });
   const [hiddenInvestorSeries, setHiddenInvestorSeries] = useState(() => new Set());
+  const [reportingMonth, setReportingMonth] = useState(() =>
+    dayjs().format("YYYY-MM"),
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setReportingMonth(dayjs().format("YYYY-MM")),
+      60000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     setSelectedFinancialYear(
@@ -124,11 +271,18 @@ const LeadsLayout = ({
     return financialYearMonths.map((monthLabel) => {
       const domainCounts = {
         "Coworking": 0,
+        "Flexible Desk": 0,
         "Co-Living": 0,
-        "Workations": 0,
+        "Workation": 0,
         "Virtualoffice": 0,
         "External Meetings": 0,
-        "Open Desk": 0,
+        "Day Pass": 0,
+        // Investor "all verticals" mode uses the same labels as the income chart.
+        "Co-Working": 0,
+        "Flexy Desk": 0,
+        "Virtual Office": 0,
+        Meeting: 0,
+        Alternate: 0,
       };
 
       groupedByMonth[monthLabel].forEach((client) => {
@@ -147,31 +301,57 @@ const LeadsLayout = ({
 
   const selectedFinancialYearClientsCount = useMemo(
     () => {
-      const currentMonth = dayjs();
+      const currentMonth = dayjs(`${reportingMonth}-01`);
       const currentFinancialYearStart =
         currentMonth.month() >= 3
           ? currentMonth.year()
           : currentMonth.year() - 1;
-      const completedMonthCount =
-        currentMonth.month() >= 3
-          ? currentMonth.month() - 3
-          : currentMonth.month() + 9;
       const countableData =
         investorBlueStyle && currentFinancialYear === currentFinancialYearStart
-          ? transformedData.slice(0, completedMonthCount)
+          ? transformedData.filter((_item, monthIndex) => {
+              const monthDate = dayjs()
+                .year(currentFinancialYear)
+                .month(3 + monthIndex)
+                .startOf("month");
+
+              return !currentMonth
+                .startOf("month")
+                .isBefore(monthDate.add(actualMonthLag, "month"), "month");
+            })
           : transformedData;
+
+      const actualCountKeys = useAllInvestorVerticals
+        ? allInvestorClientVerticals
+        : [
+            "Coworking",
+            ...(includeFlexibleDeskSeries ? ["Flexible Desk"] : []),
+            "Virtualoffice",
+            "External Meetings",
+            "Day Pass",
+            "Workation",
+            "Alternate",
+          ];
 
       return countableData.reduce(
         (total, item) =>
           total +
-          (item["Coworking"] || 0) +
-          (item["Virtualoffice"] || 0) +
-          (item["External Meetings"] || 0) +
-          (item["Open Desk"] || 0),
+          actualCountKeys.reduce(
+            (sum, key) => sum + (Number(item[key]) || 0),
+            0,
+          ),
         0,
       );
     },
-    [currentFinancialYear, investorBlueStyle, transformedData],
+    [
+      currentFinancialYear,
+      investorBlueStyle,
+      transformedData,
+      actualMonthLag,
+      allInvestorClientVerticals,
+      useAllInvestorVerticals,
+      includeFlexibleDeskSeries,
+      reportingMonth,
+    ],
   );
 
   const resolvedTitleAmount =
@@ -183,95 +363,122 @@ const LeadsLayout = ({
       : titleAmount || `CLIENTS : ${selectedFinancialYearClientsCount}`;
 
   // ✅ Transform Data for ApexCharts
-  const uniqueClientsData = useMemo(() => {
-    const currentMonth = dayjs().startOf("month");
-    const getActualValue = (item, monthIndex, key) => {
-      if (!investorBlueStyle) return item[key] || 0;
+  useEffect(() => {
+    onSelectedFinancialYearClientsCountChange?.(
+      selectedFinancialYearClientsCount,
+    );
+  }, [
+    onSelectedFinancialYearClientsCountChange,
+    selectedFinancialYearClientsCount,
+  ]);
 
-      const monthDate = dayjs()
+  const uniqueClientsData = useMemo(() => {
+    const currentMonth = dayjs(`${reportingMonth}-01`).startOf("month");
+    const getMonthDate = (monthIndex) =>
+      dayjs()
         .year(currentFinancialYear)
         .month(3 + monthIndex)
         .startOf("month");
+    const isActualMonthAvailable = (monthDate) =>
+      !currentMonth.isBefore(monthDate.add(actualMonthLag, "month"), "month");
+    const getActualValue = (item, monthIndex, key) => {
+      if (!investorBlueStyle) return item[key] || 0;
 
-      return monthDate.isBefore(currentMonth) ? item[key] || 0 : 0;
+      const monthDate = getMonthDate(monthIndex);
+
+      return isActualMonthAvailable(monthDate) ? item[key] || 0 : 0;
     };
-    const actualSeries = [
-      {
-        name: "Co-Working",
-        data: transformedData.map((item, monthIndex) =>
-          getActualValue(item, monthIndex, "Coworking")
-        ),
-      },
-    // {
-    //   name: "Co-Living",
-    //   data: transformedData.map((item) => item["Co-Living"] || 0),
-    // },
-    // {
-    //   name: "Workations",
-    //   data: transformedData.map((item) => item["Workations"] || 0),
-    // },
-      {
-        name: "Virtual Office",
-        data: transformedData.map((item, monthIndex) =>
-          getActualValue(item, monthIndex, "Virtualoffice")
-        ),
-      },
-      {
-        name: "External Meetings",
-        data: transformedData.map((item, monthIndex) =>
-          getActualValue(item, monthIndex, "External Meetings")
-        ),
-      },
-      {
-        name: "Open Desk",
-        data: transformedData.map((item, monthIndex) =>
-          getActualValue(item, monthIndex, "Open Desk")
-        ),
-      },
-    ];
+    const actualSeriesDefinitions = useAllInvestorVerticals
+      ? allInvestorClientVerticals.map((name) => ({ name, key: name }))
+      : [
+          { name: "Co-Working", key: "Coworking" },
+          ...(includeFlexibleDeskSeries
+            ? [{ name: "Flexible Desk", key: "Flexible Desk" }]
+            : []),
+          {
+            name: "Virtual Office",
+            key: "Virtualoffice",
+          },
+          {
+            name: "External Meetings",
+            key: "External Meetings",
+          },
+          {
+            name: "Day Pass",
+            key: "Day Pass",
+          },
+          {
+            name: "Workation",
+            key: "Workation",
+          },
+          {
+            name: "Alternate",
+            key: "Alternate",
+          },
+        ];
+    const actualSeries = actualSeriesDefinitions.map(({ name, key }) => ({
+      name,
+      data: transformedData.map((item, monthIndex) =>
+        getActualValue(item, monthIndex, key)
+      ),
+    }));
 
-    if (!investorBlueStyle) return actualSeries;
+    if (!investorBlueStyle) {
+      return singleSeriesOnly
+        ? actualSeries
+        : actualSeries.filter((series) =>
+            resolvedActualSeriesNames.includes(series.name),
+          );
+    }
 
-    const currentFinancialYearStart =
-      currentMonth.month() >= 3
-        ? currentMonth.year()
-        : currentMonth.year() - 1;
-    const elapsedMonths =
-      currentFinancialYear === currentFinancialYearStart
-        ? currentMonth.month() >= 3
-          ? currentMonth.month() - 3
-          : currentMonth.month() + 9
-        : currentFinancialYear < currentFinancialYearStart
-          ? 12
-          : 0;
+    const elapsedMonths = transformedData.reduce(
+      (count, _item, monthIndex) =>
+        count + (isActualMonthAvailable(getMonthDate(monthIndex)) ? 1 : 0),
+      0,
+    );
     const actualSeriesByName = new Map(
       actualSeries.map((series) => [series.name, series]),
     );
-    const investorActualSeries = [
-      actualSeries[1],
-      actualSeries[0],
-      actualSeries[2],
-      actualSeries[3],
-    ].sort(
-      (a, b) =>
-        b.data.reduce((sum, value) => sum + value, 0) -
-        a.data.reduce((sum, value) => sum + value, 0),
-    );
-    const projectedSeries = PROJECTED_UNIQUE_CLIENT_SERIES.map((seriesName) => ({
+    const investorActualSeriesNames = useAllInvestorVerticals
+      ? allInvestorClientVerticals
+      : singleSeriesOnly && focusedActualSeries === "Workation"
+        ? [...ACTUAL_UNIQUE_CLIENT_SERIES, "Workation"]
+        : resolvedActualSeriesNames;
+    const investorActualSeries = investorActualSeriesNames.map(
+      (seriesName) => actualSeriesByName.get(seriesName),
+    )
+      .filter(Boolean)
+      .sort(
+        (a, b) =>
+          b.data.reduce((sum, value) => sum + value, 0) -
+          a.data.reduce((sum, value) => sum + value, 0),
+      );
+    const projectedSeriesNames = useAllInvestorVerticals
+      ? resolvedProjectedSeriesNames
+      : singleSeriesOnly && focusedActualSeries === "Workation"
+        ? [...PROJECTED_UNIQUE_CLIENT_SERIES, "Projected Workation"]
+        : PROJECTED_UNIQUE_CLIENT_SERIES;
+    const projectedSeries = projectedSeriesNames.map((seriesName) => ({
       name: seriesName,
       data: transformedData.map((_, monthIndex) => {
-        const monthDate = dayjs()
-          .year(currentFinancialYear)
-          .month(3 + monthIndex)
-          .startOf("month");
-        if (monthDate.isBefore(currentMonth)) return 0;
-
+        const monthDate = getMonthDate(monthIndex);
         const actualSeriesName = seriesName.replace(/^Projected /, "");
+        if (isActualMonthAvailable(monthDate)) return 0;
+
         const actualValues = actualSeriesByName.get(actualSeriesName)?.data || [];
         const actualTotal = actualValues.reduce(
           (sum, value) => sum + (Number(value) || 0),
           0,
         );
+
+        if (
+          singleSeriesOnly &&
+          actualSeriesName === focusedActualSeries &&
+          virtualOfficeProjectedClientCount != null &&
+          Number.isFinite(Number(virtualOfficeProjectedClientCount))
+        ) {
+          return Number(virtualOfficeProjectedClientCount);
+        }
 
         return elapsedMonths > 0
           ? Math.round(actualTotal / elapsedMonths)
@@ -284,29 +491,84 @@ const LeadsLayout = ({
     );
 
     return [...investorActualSeries, ...projectedSeries];
-  }, [currentFinancialYear, investorBlueStyle, transformedData]);
+  }, [
+    currentFinancialYear,
+    investorBlueStyle,
+    transformedData,
+    actualMonthLag,
+    allInvestorClientVerticals,
+    focusedActualSeries,
+    singleSeriesOnly,
+    virtualOfficeProjectedClientCount,
+    useAllInvestorVerticals,
+    resolvedProjectedSeriesNames,
+    resolvedActualSeriesNames,
+    includeFlexibleDeskSeries,
+    reportingMonth,
+  ]);
+  const scopedUniqueClientsData = useMemo(() => {
+    if (!singleSeriesOnly) return uniqueClientsData;
+
+    const actual = uniqueClientsData.find(
+      (series) => series.name === focusedActualSeries,
+    );
+    const projected = uniqueClientsData.find(
+      (series) => series.name === focusedProjectedSeries,
+    );
+
+    return [
+      actual && { ...actual, name: "Actual" },
+      projected && { ...projected, name: "Projected" },
+    ].filter(Boolean);
+  }, [
+    focusedActualSeries,
+    focusedProjectedSeries,
+    singleSeriesOnly,
+    uniqueClientsData,
+  ]);
+  const getUniqueClientSeriesColor = useCallback(
+    (seriesName) => {
+      if (seriesName === "Actual") return virtualOfficeActualColor;
+      if (seriesName === "Projected") return virtualOfficeProjectedColor;
+      if (useAllInvestorVerticals) {
+        if (INVESTOR_ALL_CLIENT_COLORS[seriesName])
+          return INVESTOR_ALL_CLIENT_COLORS[seriesName];
+        if (seriesName.startsWith("Projected ")) {
+          const baseName = seriesName.replace(/^Projected /, "");
+          const baseIndex = INVESTOR_ALL_CLIENT_VERTICALS.indexOf(baseName);
+          return (
+            INVESTOR_PROJECTED_ALL_CLIENT_COLORS[baseIndex] || "#b4b4b4"
+          );
+        }
+      }
+      return UNIQUE_CLIENT_COLOR_BY_SERIES[seriesName] || "#6B7280";
+    },
+    [virtualOfficeActualColor, virtualOfficeProjectedColor, useAllInvestorVerticals],
+  );
   const displayedUniqueClientsData = useMemo(
     () =>
-      uniqueClientsData.map((series) => {
-        const legendKey = series.name.startsWith("Projected ")
-          ? "Projected"
-          : series.name;
+      scopedUniqueClientsData.map((series) => {
+        const legendKey = singleSeriesOnly
+          ? series.name
+          : series.name.startsWith("Projected ")
+            ? "Projected"
+            : series.name;
 
         return hiddenInvestorSeries.has(legendKey)
           ? { ...series, data: series.data.map(() => 0) }
           : series;
       }),
-    [hiddenInvestorSeries, uniqueClientsData]
+    [hiddenInvestorSeries, scopedUniqueClientsData, singleSeriesOnly]
   );
   const investorRankedMonthEntries = useMemo(() => {
     if (!investorBlueStyle) return [];
 
-    const actualSeries = displayedUniqueClientsData.slice(
-      0,
-      ACTUAL_UNIQUE_CLIENT_SERIES.length,
-    );
+    const actualSeriesCount = singleSeriesOnly
+      ? 1
+      : resolvedActualSeriesNames.length;
+    const actualSeries = displayedUniqueClientsData.slice(0, actualSeriesCount);
     const projectedSeries = displayedUniqueClientsData.slice(
-      ACTUAL_UNIQUE_CLIENT_SERIES.length,
+      actualSeriesCount,
     );
 
     return financialYearMonths.map((_, monthIndex) => {
@@ -315,24 +577,37 @@ const LeadsLayout = ({
       );
       const monthSeries = hasProjectedData ? projectedSeries : actualSeries;
 
-      const entries = monthSeries.map((series) => ({
+      const entries = monthSeries
+        .map((series) => ({
           name: series.name,
           value: series.data[monthIndex] || 0,
-          color: UNIQUE_CLIENT_COLOR_BY_SERIES[series.name] || "#6B7280",
-        }));
+          color: getUniqueClientSeriesColor(series.name),
+        }))
+        .filter(
+          (entry) =>
+            !entry.name.replace(/^Projected /, "").includes("Workation") ||
+            entry.value > 0,
+        );
 
       return entries.sort((a, b) => b.value - a.value);
     });
-  }, [displayedUniqueClientsData, financialYearMonths, investorBlueStyle]);
+  }, [
+    displayedUniqueClientsData,
+    financialYearMonths,
+    investorBlueStyle,
+    singleSeriesOnly,
+    getUniqueClientSeriesColor,
+    resolvedActualSeriesNames,
+  ]);
   const investorRankedSeries = useMemo(() => {
     if (!investorBlueStyle) return [];
 
     return Array.from(
-      { length: ACTUAL_UNIQUE_CLIENT_SERIES.length },
+      { length: resolvedActualSeriesNames.length },
       (_, rankIndex) => ({
         name: `Rank ${rankIndex + 1}`,
         data: investorRankedMonthEntries.map((entries, monthIndex) => {
-          const entry = entries[entries.length - 1 - rankIndex];
+          const entry = entries[rankIndex];
           return {
             x: financialYearMonths[monthIndex],
             y: entry?.value || 0,
@@ -341,7 +616,64 @@ const LeadsLayout = ({
         }),
       }),
     );
-  }, [financialYearMonths, investorBlueStyle, investorRankedMonthEntries]);
+  }, [
+    financialYearMonths,
+    investorBlueStyle,
+    investorRankedMonthEntries,
+    resolvedActualSeriesNames,
+  ]);
+  const valueRankedMonthEntries = useMemo(() => {
+    if (!rankStacksByValue || investorBlueStyle) return [];
+
+    return financialYearMonths.map((_, monthIndex) =>
+      scopedUniqueClientsData
+        .map((series) => ({
+          name: series.name,
+          value: Number(series.data[monthIndex]) || 0,
+          color: getUniqueClientSeriesColor(series.name),
+        }))
+        .sort((first, second) => second.value - first.value),
+    );
+  }, [
+    financialYearMonths,
+    getUniqueClientSeriesColor,
+    investorBlueStyle,
+    rankStacksByValue,
+    scopedUniqueClientsData,
+  ]);
+  const valueRankedSeries = useMemo(() => {
+    if (!rankStacksByValue || investorBlueStyle) return [];
+
+    return Array.from(
+      { length: scopedUniqueClientsData.length },
+      (_, rankIndex) => ({
+        name: `Rank ${rankIndex + 1}`,
+        data: valueRankedMonthEntries.map((entries, monthIndex) => {
+          const entry = entries[rankIndex];
+          return {
+            x: financialYearMonths[monthIndex],
+            y: entry?.value || 0,
+            fillColor: entry?.color || "#6B7280",
+          };
+        }),
+      }),
+    );
+  }, [
+    financialYearMonths,
+    investorBlueStyle,
+    rankStacksByValue,
+    scopedUniqueClientsData.length,
+    valueRankedMonthEntries,
+  ]);
+  const hasWorkationClientData = useMemo(
+    () =>
+      scopedUniqueClientsData.some(
+        (series) =>
+          series.name === "Workation" &&
+          series.data.some((value) => (Number(value) || 0) > 0),
+      ),
+    [scopedUniqueClientsData],
+  );
   const toggleInvestorSeries = (seriesName) => {
     setHiddenInvestorSeries((current) => {
       const next = new Set(current);
@@ -414,21 +746,30 @@ const LeadsLayout = ({
       forceNiceScale: true,
     },
     plotOptions: {
-      bar: { columnWidth: "40%", borderRadius: 4 },
+      bar: {
+        columnWidth: "40%",
+        borderRadius: 4,
+        ...(virtualOfficeDataLabelsAbove
+          ? { dataLabels: { position: "top" } }
+          : {}),
+      },
     },
     dataLabels: {
       enabled: true,
       formatter: (value) => (value > 0 ? value : ""),
+      ...(virtualOfficeDataLabelsAbove ? { offsetY: -22 } : {}),
       ...(investorBlueStyle
         ? {
             style: {
-              colors: ["#ffffff"],
+              colors: [
+                virtualOfficeDataLabelsAbove ? "#1E3D73" : "#ffffff",
+              ],
               fontWeight: 600,
             },
           }
         : {}),
     },
-    legend: investorBlueStyle
+    legend: investorBlueStyle || rankStacksByValue
       ? { show: false }
       : {
           position: "top",
@@ -440,13 +781,61 @@ const LeadsLayout = ({
           intersect: true,
           custom: ({ dataPointIndex, w }) => {
             const entries = investorRankedMonthEntries[dataPointIndex] || [];
-            const rows = entries.map((entry) => {
-              const seriesLabel = entry.name;
+            if (singleSeriesOnly) {
+              const clientCount = entries.reduce(
+                (total, entry) => total + (Number(entry.value) || 0),
+                0,
+              );
+              const isProjected = entries.some((entry) =>
+                entry.name === "Projected",
+              );
+              const markerColor = isProjected
+                ? virtualOfficeProjectedColor
+                : virtualOfficeActualColor;
+              const tooltipLabel = virtualOfficeTooltipLabel
+                ? virtualOfficeTooltipLabel
+                : isProjected
+                  ? "Projected Virtual Office Client"
+                  : "Actual Virtual Office Client";
+
+              return `
+                <div style="min-width:165px;background:#fff;color:#26364d;border:1px solid #d4dbe3;border-radius:5px;box-shadow:0 2px 8px rgba(0,0,0,.16);overflow:hidden;font-family:Poppins-Regular;font-size:12px;white-space:nowrap;">
+                  <div style="padding:9px 13px;background:#eef1f4;border-bottom:1px solid #d4dbe3;">
+                    ${w.globals.labels[dataPointIndex]}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;padding:10px 13px;">
+                    <span style="width:11px;height:11px;border-radius:50%;background:${markerColor};display:inline-block;flex-shrink:0;"></span>
+                    <span>${tooltipLabel}:</span>
+                    <strong>${clientCount}${virtualOfficeTooltipLabel ? "" : " Clients"}</strong>
+                  </div>
+                </div>
+              `;
+            }
+            const isProjectedMonth = entries.some((entry) =>
+              entry.name.startsWith("Projected ") ||
+              entry.name.includes("(Projected)"),
+            );
+            const overallClientsCount = entries.reduce(
+              (total, entry) => total + (Number(entry.value) || 0),
+              0,
+            );
+            const percentages = getWholePercentages(
+              entries.map((entry) => entry.value),
+            );
+            const rows = entries.map((entry, entryIndex) => {
+              const rawName = String(entry.name || "").replace(/^Projected /, "");
+              const seriesLabel = useAllInvestorVerticals
+                ? INVESTOR_ALL_CLIENT_TOOLTIP_LABELS[rawName] || rawName
+                : entry.name;
+              const isProjected = String(entry.name || "").startsWith("Projected ");
+              const displayLabel = useAllInvestorVerticals
+                ? `${isProjected ? "Projected " : ""}${seriesLabel}`
+                : entry.name;
               return `
                 <div style="display:flex;align-items:center;gap:7px;padding:7px 10px;color:#222;white-space:nowrap;">
                   <span style="display:flex;align-items:center;gap:7px;">
                     <span style="width:9px;height:9px;border-radius:50%;background:${entry.color};display:inline-block;"></span>
-                    ${seriesLabel}:
+                    ${percentages[entryIndex]}% = ${displayLabel} =
                   </span>
                   <strong>${entry.value} Clients</strong>
                 </div>
@@ -459,6 +848,14 @@ const LeadsLayout = ({
                   ${w.globals.labels[dataPointIndex]}
                 </div>
                 ${rows.join("")}
+                <hr style="margin:0 10px;border:0;border-top:1px solid #d9dce1;" />
+                <div style="display:flex;align-items:center;gap:7px;padding:9px 10px;color:#222;white-space:nowrap;">
+                  <span style="display:flex;align-items:center;gap:7px;">
+                    <span style="width:9px;height:9px;border-radius:50%;background:${isProjectedMonth ? "#778899" : "#98FB98"};display:inline-block;"></span>
+                    100% = Overall Clients =
+                  </span>
+                  <strong>${overallClientsCount} Clients</strong>
+                </div>
               </div>
             `;
           },
@@ -466,13 +863,60 @@ const LeadsLayout = ({
       : {
           shared: true,
           intersect: false,
-          y: { formatter: (val) => `${val} Clients` },
+          custom: ({ series, dataPointIndex, w }) => {
+            const monthLabel =
+              w?.globals?.categoryLabels?.[dataPointIndex] ||
+              w?.config?.xaxis?.categories?.[dataPointIndex] ||
+              "";
+            const entries = rankStacksByValue
+              ? valueRankedMonthEntries[dataPointIndex] || []
+              : (series || [])
+                  .map((seriesData, seriesIndex) => ({
+                    name:
+                      w?.globals?.seriesNames?.[seriesIndex] ||
+                      `Series ${seriesIndex + 1}`,
+                    value: Number(seriesData?.[dataPointIndex]) || 0,
+                    color:
+                      w?.globals?.colors?.[seriesIndex] ||
+                      getUniqueClientSeriesColor(
+                        w?.globals?.seriesNames?.[seriesIndex] || "",
+                      ),
+                  }))
+                  .sort((first, second) => second.value - first.value);
+            const overallClientsCount = entries.reduce(
+              (total, entry) => total + entry.value,
+              0,
+            );
+
+            return `
+              <div style="min-width:190px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;box-shadow:0 4px 14px rgba(15,23,42,.18);">
+                <div style="padding:8px 12px;background:#eef2f6;border-bottom:1px solid #dbe1e8;font-size:12px;color:#1f2937;font-weight:600;">${monthLabel}</div>
+                ${entries
+                  .map(
+                    (entry) => `
+                      <div style="display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12px;color:#111827;white-space:nowrap;">
+                        <span style="display:flex;align-items:center;gap:7px;">
+                          <span style="width:9px;height:9px;border-radius:50%;background:${entry.color};display:inline-block;"></span>
+                          ${entry.name}:
+                        </span>
+                        <strong>${entry.value} Clients</strong>
+                      </div>
+                    `,
+                  )
+                  .join("")}
+                <hr style="margin:2px 10px 0;border:0;border-top:1px solid #d9dce1;" />
+                <div style="display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12px;color:#111827;white-space:nowrap;">
+                  <span style="width:9px;height:9px;border-radius:50%;background:#98FB98;display:inline-block;"></span>
+                  <span>Overall Client:</span>
+                  <strong>${overallClientsCount} Clients</strong>
+                </div>
+              </div>
+            `;
+          },
         },
-    colors: investorBlueStyle
-      ? uniqueClientsData.map(
-          ({ name }) => UNIQUE_CLIENT_COLOR_BY_SERIES[name] || "#6B7280",
-        )
-      : ["#1E3D73", "#80BF01", "#FFC300", "#00C8D7", "#FF5733"],
+    colors: scopedUniqueClientsData.map(({ name }) =>
+      getUniqueClientSeriesColor(name),
+    ),
   };
 
   const handlePrevYear = () => {
@@ -500,7 +944,9 @@ const LeadsLayout = ({
         bodyBorderColor={investorBlueStyle ? "#9FB2CF" : undefined}
         padding
         title={title}
-        TitleAmount={investorBlueStyle ? "" : resolvedTitleAmount}
+        TitleAmount={
+          investorBlueStyle || titleAmountChip ? "" : resolvedTitleAmount
+        }
         headerRightContent={
           investorBlueStyle ? (
             <span
@@ -512,6 +958,10 @@ const LeadsLayout = ({
             >
               {resolvedTitleAmount}
             </span>
+          ) : titleAmountChip ? (
+            <span className="rounded-lg border border-[#aec6fb] bg-[#dbe4ff] px-3 py-2 text-body font-pmedium uppercase text-[#274784]">
+              {resolvedTitleAmount}
+            </span>
           ) : null
         }
       >
@@ -519,12 +969,20 @@ const LeadsLayout = ({
 
         {investorBlueStyle ? (
           <div className="flex flex-wrap items-center justify-center gap-4 pb-2 pt-1">
-            {[...ACTUAL_UNIQUE_CLIENT_SERIES, "Projected"].map(
+            {(singleSeriesOnly
+              ? ["Actual", "Projected"]
+              : [...resolvedActualSeriesNames, "Projected"]
+            )
+              .filter(
+                (seriesName) =>
+                  seriesName !== "Workation" || hasWorkationClientData,
+              )
+              .map(
               (seriesName, index) => {
                 const legendColor =
-                  seriesName === "Projected"
+                  !singleSeriesOnly && seriesName === "Projected"
                     ? "#3c3c3c"
-                    : UNIQUE_CLIENT_COLOR_BY_SERIES[seriesName];
+                    : getUniqueClientSeriesColor(seriesName);
                 const isHidden = hiddenInvestorSeries.has(seriesName);
 
                 return (
@@ -541,7 +999,13 @@ const LeadsLayout = ({
                       className="h-3 w-3"
                       style={{ backgroundColor: legendColor }}
                     />
-                    <span>{seriesName}</span>
+                    <span>
+                      {singleSeriesOnly && seriesName === "Actual"
+                        ? virtualOfficeActualLegend
+                        : singleSeriesOnly && seriesName === "Projected"
+                          ? virtualOfficeProjectedLegend
+                          : seriesName}
+                    </span>
                   </button>
                 );
               }
@@ -550,11 +1014,31 @@ const LeadsLayout = ({
         ) : null}
 
         <div className={investorBlueStyle ? "investor-unique-clients-chart" : ""}>
+          {rankStacksByValue && !investorBlueStyle ? (
+            <div className="flex flex-wrap items-center justify-center gap-4 pb-2 pt-1">
+              {resolvedActualSeriesNames.map((seriesName) => (
+                <div
+                  key={seriesName}
+                  className="flex items-center gap-1 text-xs text-[#1E3D73]"
+                >
+                  <span
+                    className="h-3 w-3"
+                    style={{
+                      backgroundColor: getUniqueClientSeriesColor(seriesName),
+                    }}
+                  />
+                  <span>{seriesName}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <BarGraph
             data={
               investorBlueStyle
                 ? investorRankedSeries
-                : uniqueClientsData
+                : rankStacksByValue
+                  ? valueRankedSeries
+                  : uniqueClientsData
             }
             title=""
             options={barChartOptions}
@@ -562,8 +1046,16 @@ const LeadsLayout = ({
           />
         </div>
         {!hideFinancialYearControls && (
-          <div className="flex justify-center items-center pt-4 pb-2">
-            <div className="flex items-center gap-[2px] mt-4">
+          <div
+            className={`flex justify-center items-center ${
+              rankStacksByValue ? "-mt-8 pb-0 pt-0" : "pb-2 pt-4"
+            }`}
+          >
+            <div
+              className={`flex items-center gap-[2px] ${
+                rankStacksByValue ? "mt-0" : "mt-4"
+              }`}
+            >
               <SecondaryButton
                 title={<MdNavigateBefore />}
                 handleSubmit={handlePrevYear}
@@ -582,7 +1074,13 @@ const LeadsLayout = ({
         )}
 
         {children ? (
-          <div className="mt-6 border-t border-borderGray pt-4">{children}</div>
+          <div
+            className={`border-t border-borderGray pt-4 ${
+              rankStacksByValue ? "mt-2" : "mt-6"
+            }`}
+          >
+            {children}
+          </div>
         ) : null}
       </WidgetSection>
 
@@ -622,7 +1120,7 @@ const LeadsLayout = ({
                   data={data.clients.map((client) => ({
                     ...client,
                     date: dayjs(client.date).format("DD-MM-YYYY"),
-                    paymentStatus: "Paid",
+                    paymentStatus: client.paymentStatus || "Paid",
                   }))}
                   columns={tableColumns}
                   tableHeight={250}

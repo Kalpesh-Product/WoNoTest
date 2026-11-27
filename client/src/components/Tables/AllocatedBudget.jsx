@@ -1,28 +1,41 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import AttachmentFilesInput from "../AttachmentFilesInput";
+import React, {
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useCallback,
+} from "react";
 import dayjs from "dayjs";
+import { getCurrentMonthDateRange } from "../../utils/tableFilters";
 import {
   Tabs,
-  Tab,  
+  Tab,
   Chip,
-  CircularProgress,
   IconButton,
   Popover,
-   Menu,
+  Menu,
   MenuItem,
   TextField,
   FormControl,
-   FormHelperText,
   Select,
 } from "@mui/material";
 import { DateRangePicker } from "react-date-range";
 import { addDays, isWithinInterval } from "date-fns";
-import { inrFormat } from "../../utils/currencyFormat";
+import {
+  formatBudgetAmount as inrFormat,
+  normalizeBudgetAmount,
+  sumBudgetAmounts,
+} from "../../utils/budgetAmounts";
+import getUserName from "../../utils/getUserName";
 import PrimaryButton from "../PrimaryButton";
 import AgTable from "../AgTable";
+import TableLoadingSkeleton from "./TableLoadingSkeleton";
 //import { parseAmount } from "../../utils/parseAmount";
 import WidgetSection from "../WidgetSection";
 import MuiModal from "../MuiModal";
 import DetalisFormatted from "../DetalisFormatted";
+import PaidAmountHistory from "../PaidAmountHistory";
 import ConfirmationModal from "../ConfirmationModal";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -35,8 +48,13 @@ import useAuth from "../../hooks/useAuth";
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
 //import { MdCalendarToday, MdNavigateNext } from "react-icons/md";
-import { MdCalendarToday, MdDeleteForever, MdNavigateNext, MdOutlineRemoveRedEye, MdOutlineRestore } from "react-icons/md";
-import { LuImageUp } from "react-icons/lu";
+import {
+  MdCalendarToday,
+  MdDeleteForever,
+  MdNavigateNext,
+  MdOutlineRemoveRedEye,
+  MdOutlineRestore,
+} from "react-icons/md";
 import { HiOutlineDotsHorizontal } from "react-icons/hi";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
@@ -53,7 +71,10 @@ const isPermanentDeleteDepartment = (department) =>
 
 const canManageBudgetDeletes = (user) =>
   (user?.role || []).some((role) => {
-    const roleTitle = String(role?.roleTitle || role).trim().toLowerCase();
+    const roleTitle = String(role?.roleTitle || role)
+      .trim()
+      .toLowerCase();
+
     return (
       !roleTitle.includes("employee") &&
       ["manager", "admin", "top management"].some((title) =>
@@ -62,85 +83,46 @@ const canManageBudgetDeletes = (user) =>
     );
   });
 
-const getUserName = (user) =>
-  user?.employeeName ||
-  [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
-  user?.name ||
-  user?.email ||
-  "-";
+const getBudgetCreatedAt = (row = {}) => {
+  const explicitDate = row.createdAt || row._createdAt;
+  if (explicitDate) {
+    const timestamp = new Date(explicitDate).getTime();
+    if (Number.isFinite(timestamp)) return timestamp;
+  }
 
-const InvoiceFilesInput = ({ value = [], onChange, id }) => {
-  const files = Array.isArray(value) ? value : [];
-  const fileUrls = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files]);
+  // Mongo ObjectIds encode their creation time in the first four bytes.
+  const id = String(row._id || row.id || "");
+  if (/^[a-f\d]{24}$/i.test(id)) {
+    return Number.parseInt(id.slice(0, 8), 16) * 1000;
+  }
 
-  useEffect(() => () => {
-    fileUrls.forEach((url) => URL.revokeObjectURL(url));
-  }, [fileUrls]);
+  return 0;
+};
 
-  const selectFiles = (event) => {
-    const selected = Array.from(event.target.files || []);
-    const availableSlots = 5 - files.length;
-    const withinLimit = selected.slice(0, Math.max(availableSlots, 0));
-    const validFiles = withinLimit.filter((file) => {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error(`${file.name} exceeds the 5 MB limit`);
-        return false;
-      }
-      return true;
-    });
+const getBudgetInvoiceFiles = (budget) => {
+  if (!budget) return [];
+  const files = budget.invoices?.length
+    ? budget.invoices
+    : budget.invoiceLinks?.length
+      ? budget.invoiceLinks.map((link) => ({
+          link,
+          name: link === budget.invoice?.link ? budget.invoice.name : "",
+        }))
+      : budget.invoice?.link || budget.invoiceLink
+        ? [
+            {
+              ...budget.invoice,
+              link: budget.invoice?.link || budget.invoiceLink,
+            },
+          ]
+        : [];
 
-    if (selected.length > availableSlots) {
-      toast.error("You can attach a maximum of 5 files");
-    }
-    onChange([...files, ...validFiles]);
-    event.target.value = "";
-  };
-
-  return (
-    <div className="flex flex-col gap-2">
-      <input
-        type="file"
-        id={id}
-        accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.csv"
-        multiple
-        hidden
-        onChange={selectFiles}
-      />
-      <TextField
-        size="small"
-        fullWidth
-        label="Upload Files"
-        value={files.length ? `${files.length} file(s) selected` : ""}
-        placeholder="Choose up to 5 files"
-        InputProps={{
-          readOnly: true,
-          endAdornment: (
-            <IconButton component="label" htmlFor={id} color="primary" disabled={files.length >= 5}>
-              <LuImageUp />
-            </IconButton>
-          ),
-        }}
-      />
-      <FormHelperText>Maximum 5 files, 5 MB each. Images, PDF, Word, Excel, and CSV.</FormHelperText>
-      <div className="flex flex-wrap gap-2">
-        {files.map((file, index) => (
-          <Chip
-            key={`${file.name}-${file.lastModified}-${index}`}
-            label={file.name.length > 28
-              ? `${file.name.slice(0, 20)}...${file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ""}`
-              : file.name}
-            title={file.name}
-            size="small"
-            variant="outlined"
-            color="primary"
-            onClick={() => window.open(fileUrls[index], "_blank", "noopener,noreferrer")}
-            onDelete={() => onChange(files.filter((_, i) => i !== index))}
-            sx={{ maxWidth: "100%" }}
-          />
-        ))}
-      </div>
-    </div>
-  );
+  return files
+    .filter((file) => file?.link)
+    .map((file, index) => ({
+      ...file,
+      name: file.name || `Invoice ${index + 1}`,
+    }));
 };
 
 const AllocatedBudget = ({
@@ -157,8 +139,9 @@ const AllocatedBudget = ({
   filterApprovedAndPendingOnly = false,
   exportData = false,
   onRequestBudget,
+  sortRowsByCreatedAt = true,
 }) => {
- const axios = useAxiosPrivate();
+  const axios = useAxiosPrivate();
   const { auth } = useAuth();
   const canPermanentlyDelete = (auth?.user?.departments || []).some(
     isPermanentDeleteDepartment,
@@ -171,7 +154,9 @@ const AllocatedBudget = ({
   const [viewBudget, setViewBudget] = useState(null);
   const [selectedRow, setSelectedRow] = useState([]);
   const isSelectedBudgetApproved =
-    String(selectedRow?.status || "").trim().toLowerCase() === "approved";
+    String(selectedRow?.status || "")
+      .trim()
+      .toLowerCase() === "approved";
   const [invoiceFiles, setInvoiceFiles] = useState([]);
   const viewInvoiceFiles = useMemo(() => {
     if (!viewBudget) return [];
@@ -180,23 +165,33 @@ const AllocatedBudget = ({
       : viewBudget.invoiceLinks?.length
         ? viewBudget.invoiceLinks.map((link) => ({
             link,
-            name: link === viewBudget.invoice?.link ? viewBudget.invoice.name : "",
+            name:
+              link === viewBudget.invoice?.link ? viewBudget.invoice.name : "",
           }))
         : viewBudget.invoice?.link || viewBudget.invoiceLink
-          ? [{ ...viewBudget.invoice, link: viewBudget.invoice?.link || viewBudget.invoiceLink }]
+          ? [
+              {
+                ...viewBudget.invoice,
+                link: viewBudget.invoice?.link || viewBudget.invoiceLink,
+              },
+            ]
           : [];
-    return files.filter((file) => file.link).map((file, index) => ({
-      ...file,
-      name: file.name || `Invoice ${index + 1}`,
-    }));
+    return files
+      .filter((file) => file.link)
+      .map((file, index) => ({
+        ...file,
+        name: file.name || `Invoice ${index + 1}`,
+      }));
   }, [viewBudget]);
   const [actionAnchorEl, setActionAnchorEl] = useState(null);
   const [actionRow, setActionRow] = useState(null);
   const [confirmationAction, setConfirmationAction] = useState(null);
   const [anchorEl, setAnchorEl] = useState(null);
   const openCalendar = Boolean(anchorEl);
-  const handleOpenCalendar = (e) => setAnchorEl(e.currentTarget);
-  const handleCloseCalendar = () => setAnchorEl(null);
+  const handleOpenCalendar = useCallback((event) => {
+    setAnchorEl(event.currentTarget);
+  }, []);
+  const handleCloseCalendar = useCallback(() => setAnchorEl(null), []);
 
   const { control, handleSubmit, reset } = useForm({
     defaultValues: {
@@ -204,7 +199,7 @@ const AllocatedBudget = ({
     },
   });
 
-   const {
+  const {
     control: editControl,
     handleSubmit: handleEditSubmit,
     reset: resetEdit,
@@ -213,16 +208,38 @@ const AllocatedBudget = ({
       expanseName: "",
       expanseType: "",
       paymentType: "",
+      vendor: "",
       building: "",
       unit: "",
       projectedAmount: "",
       dueDate: "",
       actualAmount: "",
-       invoiceImage: [],
+      invoiceImage: [],
     },
   });
 
   const department = usePageDepartment();
+  const editVendorDepartmentId =
+    selectedRow?.departmentId || department?._id || "";
+  const { data: editVendors = [], isLoading: editVendorsLoading } = useQuery({
+    queryKey: ["budgetVendors", editVendorDepartmentId],
+    enabled: Boolean(editModalOpen && editVendorDepartmentId),
+    queryFn: async () => {
+      const response = await axios.get(
+        `/api/vendors/get-vendors/${editVendorDepartmentId}`,
+      );
+      return Array.isArray(response.data)
+        ? response.data.filter(
+            (vendor) =>
+              vendor?.status === "Active" || vendor?._id === selectedRow?.vendorId,
+          )
+        : [];
+    },
+  });
+  // Previous Tech-only exception retained for reference:
+  // const isTechDepartment =
+  //   String(department?._id || department) === TECH_DEPARTMENT_ID ||
+  //   String(department?.name || "").trim().toLowerCase().includes("tech");
   const { data: units = [] } = useQuery({
     queryKey: ["units"],
     queryFn: async () => {
@@ -245,14 +262,6 @@ const AllocatedBudget = ({
       ),
     [units],
   );
-  const normalizeBudgetAmount = (value) => {
-    if (typeof value === "number") return value;
-    if (typeof value === "string") {
-      const parsed = Number(value.replace(/,/g, ""));
-      return Number.isNaN(parsed) ? 0 : parsed;
-    }
-    return 0;
-  };
   // const onUpload = (data, row) => {
   //   const file = data.invoiceImage;
   //   if (!file || !row?.id) {
@@ -267,18 +276,29 @@ const AllocatedBudget = ({
   // };
 
   const onUpload = (data, row) => {
-    const files = Array.isArray(data.invoiceImage) ? data.invoiceImage : [];
-    if (!files.length || !row?.id) {
-      toast.error("Missing file or selected row.");
+    const invoiceImages = Array.isArray(data.invoiceImage)
+      ? data.invoiceImage
+      : [];
+    if (!row?.id) {
+      toast.error("Missing selected row.");
       return;
     }
     const formData = new FormData();
-    files.forEach((file) => formData.append("invoice", file));
+    invoiceImages
+      .filter((file) => file instanceof File)
+      .forEach((file) => formData.append("invoice", file));
+    formData.append(
+      "retainedInvoices",
+      JSON.stringify(
+        invoiceImages
+          .filter((file) => !(file instanceof File))
+          .map(({ id, link, name, date }) => ({ id, link, name, date })),
+      ),
+    );
     formData.append("rowId", row.id);
     formData.append("departmentName", department?.name || "");
     uploadInvoiceMutation(formData);
   };
-
 
   const { mutate: uploadInvoiceMutation, isPending: isUploadPending } =
     useMutation({
@@ -290,7 +310,7 @@ const AllocatedBudget = ({
           formData,
           {
             headers: { "Content-Type": "multipart/form-data" },
-          }
+          },
         );
         return response.data;
       },
@@ -307,18 +327,18 @@ const AllocatedBudget = ({
       },
     });
 
-const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
+  const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
     useMutation({
       mutationFn: async ({ budgetId, payload }) => {
         const response = await axios.patch(
           `/api/budget/update-budget/${budgetId}`,
-          payload
+          payload,
         );
         return response.data;
       },
-      onSuccess: (data, { invoiceImage, row }) => {
+      onSuccess: (data, { invoiceImage, row, syncInvoices }) => {
         toast.success(data.message || "Budget updated successfully");
-         if (invoiceImage?.length) {
+        if (syncInvoices) {
           onUpload({ invoiceImage }, row);
         } else {
           setEditModalOpen(false);
@@ -330,7 +350,9 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         queryClient.invalidateQueries({ queryKey: ["departmentBudget"] });
       },
       onError: (error) => {
-        toast.error(error?.response?.data?.message || "Failed to update budget");
+        toast.error(
+          error?.response?.data?.message || "Failed to update budget",
+        );
       },
     });
 
@@ -347,7 +369,9 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         queryClient.invalidateQueries({ queryKey: ["pendingApprovalsBudget"] });
       },
       onError: (error) => {
-        toast.error(error?.response?.data?.message || "Failed to delete budget");
+        toast.error(
+          error?.response?.data?.message || "Failed to delete budget",
+        );
       },
     });
 
@@ -364,7 +388,9 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         queryClient.invalidateQueries({ queryKey: ["pendingApprovalsBudget"] });
       },
       onError: (error) => {
-        toast.error(error?.response?.data?.message || "Failed to restore budget");
+        toast.error(
+          error?.response?.data?.message || "Failed to restore budget",
+        );
       },
     });
 
@@ -392,27 +418,30 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
     },
   }[confirmationAction?.type];
 
-  const handleOpenActionMenu = (event, row) => {
+  const handleOpenActionMenu = useCallback((event, row) => {
+    event.preventDefault();
+    event.stopPropagation();
     setActionAnchorEl(event.currentTarget);
     setActionRow(row);
-  };
+  }, []);
 
-  const handleCloseActionMenu = () => {
+  const handleCloseActionMenu = useCallback(() => {
     setActionAnchorEl(null);
     setActionRow(null);
-  };
+  }, []);
 
   const handleOpenEditModal = (row) => {
     resetEdit({
       expanseName: row.expanseName || "",
       expanseType: row.expanseType || "",
       paymentType: row.paymentType || "",
-         building: row.buildingId || "",
+      vendor: row.vendorId || "",
+      building: row.buildingId || "",
       unit: row.unitId || "",
       projectedAmount: row.projectedAmountRaw ?? row.projectedAmount ?? "",
       dueDate: row.dueDateRaw || row.dueDate || "",
       actualAmount: row.actualAmountRaw ?? "",
-       invoiceImage: [],
+      invoiceImage: getBudgetInvoiceFiles(row),
     });
     setSelectedRow(row);
     setEditModalOpen(true);
@@ -424,17 +453,20 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
       budgetId: selectedRow.id,
       invoiceImage: data.invoiceImage,
       row: selectedRow,
+      syncInvoices: isSelectedBudgetApproved,
       payload: {
         expanseName: data.expanseName,
         expanseType: data.expanseType,
         paymentType: data.paymentType,
+        vendor: data.vendor,
         unit: data.unit,
         dueDate: data.dueDate,
-        ...(isSelectedBudgetApproved ? { actualAmount: data.actualAmount } : {}),
+        ...(isSelectedBudgetApproved
+          ? { actualAmount: data.actualAmount }
+          : {}),
       },
     });
   };
-
 
   const allTypes = useMemo(() => {
     const types = new Set();
@@ -447,18 +479,25 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
   }, [financialData]);
 
   const expenseTypes = useMemo(
-    () => [...new Set(
-      (financialData || []).flatMap((item) =>
-        (item.tableData?.rows || []).map((row) => row.expanseType),
-      ).filter((type) => type?.trim()),
-    )],
+    () => [
+      ...new Set(
+        (financialData || [])
+          .flatMap((item) =>
+            (item.tableData?.rows || []).map((row) => row.expanseType),
+          )
+          .filter((type) => type?.trim()),
+      ),
+    ],
     [financialData],
   );
 
-  const [dateRange, setDateRange] = useState([]);
+  const [dateRange, setDateRange] = useState(() => [
+    getCurrentMonthDateRange(),
+  ]);
+  const hasInitializedDateRangeRef = useRef(false);
 
   useEffect(() => {
-    if (!financialData?.length) return;
+    if (hasInitializedDateRangeRef.current || !financialData?.length) return;
 
     const currentMonthStart = dayjs().startOf("month").toDate();
     const currentMonthEnd = dayjs().endOf("month").toDate();
@@ -469,6 +508,7 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
     });
 
     if (currentMonthHasData) {
+      hasInitializedDateRangeRef.current = true;
       setDateRange([
         {
           startDate: currentMonthStart,
@@ -483,6 +523,7 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         .sort((a, b) => b - a);
       if (sortedMonths.length > 0) {
         const latest = sortedMonths[0];
+        hasInitializedDateRangeRef.current = true;
         setDateRange([
           {
             startDate: dayjs(latest).startOf("month").toDate(),
@@ -505,37 +546,67 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
     return set;
   }, [financialData]);
 
-
   const filteredRows = useMemo(() => {
     if (!dateRange.length) return [];
     const { startDate, endDate } = dateRange[0];
-    return financialData
-      .filter((fd) => {
-        const date = new Date(fd.month);
-        return isWithinInterval(date, { start: startDate, end: endDate });
-      })
-      //.flatMap((fd) => fd.tableData?.rows || []);
+    return (
+      financialData
+        .filter((fd) => {
+          const date = new Date(fd.month);
+          return isWithinInterval(date, { start: startDate, end: endDate });
+        })
+        //.flatMap((fd) => fd.tableData?.rows || []);
         .flatMap((fd) => fd.tableData?.rows || [])
-      .filter((row) => {
-        if (!filterApprovedAndPendingOnly) return true;
+        .sort((first, second) => {
+          if (!sortRowsByCreatedAt) return 0;
 
-        const normalizedStatus = String(row?.status || "")
-          .trim()
-          .toLowerCase();
+          const createdAtDifference =
+            getBudgetCreatedAt(second) - getBudgetCreatedAt(first);
+          if (createdAtDifference !== 0) return createdAtDifference;
 
-        return normalizedStatus === "approved" || normalizedStatus === "pending";
-      })
-      .map((row, index) => ({
-        ...row,
-        srNo: index + 1,
-      }));
-  }, [financialData, dateRange, filterApprovedAndPendingOnly]);
+          // Break same-second ObjectId timestamp ties by the ObjectId itself.
+          return String(second._id || second.id || "").localeCompare(
+            String(first._id || first.id || ""),
+          );
+        })
+        .filter((row) => {
+          if (!filterApprovedAndPendingOnly) return true;
+
+          const normalizedStatus = String(row?.status || "")
+            .trim()
+            .toLowerCase();
+
+          return (
+            normalizedStatus === "approved" || normalizedStatus === "pending"
+          );
+        })
+        .map((row, index) => ({
+          ...row,
+          ...(sortRowsByCreatedAt && {
+            createdAt: row.createdAt || new Date(getBudgetCreatedAt(row)),
+          }),
+          srNo: index + 1,
+        }))
+    );
+  }, [
+    financialData,
+    dateRange,
+    filterApprovedAndPendingOnly,
+    sortRowsByCreatedAt,
+  ]);
 
   const tableColumns = useMemo(() => {
     const sample = financialData?.[0]?.tableData?.columns || [];
     // const base = [...sample];
     const base = sample.map((column) => {
-       if (column.field === "invoiceStatus") {
+      if (column.field === "actualAmount") {
+        return {
+          ...column,
+          valueFormatter: (params) =>
+            inrFormat(params.data?.actualAmountRaw ?? params.value),
+        };
+      }
+      if (column.field === "invoiceStatus") {
         return {
           ...column,
           cellRenderer: (params) => {
@@ -550,7 +621,7 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             //       Uploaded
             //     </a>
             //   );
-              const links = params.data?.invoiceLinks?.length
+            const links = params.data?.invoiceLinks?.length
               ? params.data.invoiceLinks
               : params.data?.invoiceLink
                 ? [params.data.invoiceLink]
@@ -558,7 +629,12 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             if (params.data?.invoiceAttached && links.length) {
               return (
                 <span className="inline-flex items-center gap-2">
-                  <a href={links[0]} target="_blank" rel="noreferrer" className="font-medium text-primary underline">
+                  <a
+                    href={links[0]}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-primary underline"
+                  >
                     Uploaded
                   </a>
                   {links.length > 1 && (
@@ -566,10 +642,17 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                       type="button"
                       className="font-medium text-primary underline"
                       aria-label={`View all ${links.length} invoice files`}
-                      onClick={() => setInvoiceFiles(links.map((link, index) => ({
-                        link,
-                        name: params.data.invoices?.find((file) => file.link === link)?.name || `Invoice ${index + 1}`,
-                      })))}
+                      onClick={() =>
+                        setInvoiceFiles(
+                          links.map((link, index) => ({
+                            link,
+                            name:
+                              params.data.invoices?.find(
+                                (file) => file.link === link,
+                              )?.name || `Invoice ${index + 1}`,
+                          })),
+                        )
+                      }
                     >
                       +{links.length - 1} more
                     </button>
@@ -596,7 +679,9 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             pending: { backgroundColor: "#FEF3C7", color: "#92400E" },
           };
 
-          const { backgroundColor, color } = statusColorMap[normalizedStatus] || {
+          const { backgroundColor, color } = statusColorMap[
+            normalizedStatus
+          ] || {
             backgroundColor: "#E5E7EB",
             color: "#374151",
           };
@@ -617,7 +702,7 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         headerName: "Actions",
         pinned: "right",
         cellRenderer: (params) => {
-           if (enableActionMenu) {
+          if (enableActionMenu) {
             return (
               <div className="p-2 flex gap-2 items-center">
                 <button
@@ -636,7 +721,10 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                     title="Restore budget"
                     disabled={isDeletePending || isRestorePending}
                     onClick={() =>
-                      setConfirmationAction({ type: "restore", row: params.data })
+                      setConfirmationAction({
+                        type: "restore",
+                        row: params.data,
+                      })
                     }
                     className="p-1 h-7 w-7 flex items-center justify-center rounded-full text-black hover:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed"
                   >
@@ -647,7 +735,11 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                   <button
                     type="button"
                     aria-label="Delete budget"
-                    title={params.data.isDeleted ? "Permanently delete budget" : "Delete budget"}
+                    title={
+                      params.data.isDeleted
+                        ? "Permanently delete budget"
+                        : "Delete budget"
+                    }
                     disabled={isDeletePending || isRestorePending}
                     onClick={() =>
                       setConfirmationAction({
@@ -664,12 +756,17 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                   </button>
                 )}
                 {!params.data.isDeleted && (
+                  // Previous disable logic retained for reference:
+                  // disabled={
+                  //   !isTechDepartment &&
+                  //   (params.data.invoiceAttached === true ||
+                  //     params.data.invoiceAttached === "true")
+                  // }
                   <IconButton
-                    disabled={
-                      params.data.invoiceAttached === true ||
-                      params.data.invoiceAttached === "true"
+                    disabled={false}
+                    onClick={(event) =>
+                      handleOpenActionMenu(event, params.data)
                     }
-                    onClick={(event) => handleOpenActionMenu(event, params.data)}
                   >
                     <HiOutlineDotsHorizontal />
                   </IconButton>
@@ -708,14 +805,35 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         },
       });
     }
+    if (sortRowsByCreatedAt) {
+      base.unshift({
+        field: "id",
+        hide: true,
+        sort: "desc",
+        sortIndex: 1,
+        suppressCsvExport: true,
+        suppressExcelExport: true,
+      });
+      base.unshift({
+        field: "createdAt",
+        hide: true,
+        sort: "desc",
+        sortIndex: 0,
+        suppressCsvExport: true,
+        suppressExcelExport: true,
+      });
+    }
     return base;
   }, [
     canPermanentlyDelete,
     canDeleteBudgets,
     enableActionMenu,
     financialData,
+    handleOpenActionMenu,
     isDeletePending,
     isRestorePending,
+    sortRowsByCreatedAt,
+    // isTechDepartment,
     noInvoice,
   ]);
 
@@ -727,37 +845,23 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
   );
 
   const totalActualAmount = useMemo(() => {
-    return filteredRows.reduce(
-      (sum, r) => sum + normalizeBudgetAmount(r.actualAmount),
-      0
-    );
+    return sumBudgetAmounts(filteredRows, "actualAmount");
   }, [filteredRows]);
 
   const totalProjectedAmount = useMemo(() => {
-    return filteredRows.reduce(
-      (sum, r) => sum + normalizeBudgetAmount(r.projectedAmount),
-      0
-    );
+    return sumBudgetAmounts(filteredRows, "projectedAmount");
   }, [filteredRows]);
 
   const disabledActualAmount = useMemo(
-    () =>
-      disabledRows.reduce(
-        (sum, row) => sum + normalizeBudgetAmount(row.actualAmount),
-        0,
-      ),
+    () => sumBudgetAmounts(disabledRows, "actualAmount"),
     [disabledRows],
   );
   const disabledProjectedAmount = useMemo(
-    () =>
-      disabledRows.reduce(
-        (sum, row) => sum + normalizeBudgetAmount(row.projectedAmount),
-        0,
-      ),
+    () => sumBudgetAmounts(disabledRows, "projectedAmount"),
     [disabledRows],
   );
 
-  const handleExportPass = () => {
+  const handleExportPass = useCallback(() => {
     if (!agGridRef.current) return;
 
     agGridRef.current.api.exportDataAsCsv({
@@ -784,9 +888,173 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         return stringValue.startsWith("'") ? stringValue : `'${stringValue}`;
       },
     });
-  };
+  }, [newTitle, tableColumns]);
 
-  if (isLoading) return <CircularProgress />;
+  const getBudgetRowStyle = useCallback(
+    ({ data }) =>
+      data?.isDeleted
+        ? {
+            backgroundColor: "#eef1f5",
+            color: "#6b7280",
+            opacity: 0.82,
+          }
+        : undefined,
+    [],
+  );
+
+  const dateControls = useMemo(
+    () => (
+      <>
+        <div className="flex justify-center items-center gap-2 xl:col-start-2">
+          {dateRange.length > 0 && dateRange[0] && (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Date information here */}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="whitespace-nowrap px-6 py-1 rounded-md border-primary border-[1px]">
+                  <span className="text-gray-600 text-content font-pregular">
+                    {dateRange.length > 0 &&
+                      dateRange[0] &&
+                      dayjs(dateRange[0].startDate).format("DD MMM YYYY")}
+                  </span>{" "}
+                </div>
+
+                <div className="whitespace-nowrap px-6 py-1 rounded-md border-primary border-[1px]">
+                  <span className="text-gray-600 text-content font-pregular">
+                    {dateRange.length > 0 &&
+                      dateRange[0] &&
+                      dayjs(dateRange[0].endDate).format("DD MMM YYYY")}
+                  </span>
+                </div>
+              </div>
+              <div
+                className="p-2 rounded-md bg-primary text-white cursor-pointer hover:bg-[#1E3D55]"
+                onClick={handleOpenCalendar}
+              >
+                <MdCalendarToday size={19} />
+              </div>
+            </div>
+          )}
+        </div>
+        <Popover
+          open={openCalendar}
+          anchorEl={anchorEl}
+          onClose={handleCloseCalendar}
+          anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        >
+          {dateRange.length > 0 && (
+            <DateRangePicker
+              onChange={(item) => setDateRange([item.selection])}
+              moveRangeOnFirstSelection={false}
+              ranges={dateRange}
+              direction="vertical"
+              dayContentRenderer={(date) => {
+                const dateStr = dayjs(date).format("YYYY-MM-DD");
+                const hasData = validDateSet.has(dateStr);
+                return (
+                  <div className="overflow-hidden">
+                    <div
+                      style={{
+                        backgroundColor: hasData ? "white" : "transparent",
+                        borderBottom: hasData ? "4px solid #1E3D73" : "",
+                        borderTopLeftRadius: "5px",
+                        borderTopRightRadius: "5px",
+                        height: "25px",
+                        width: "25px",
+                        fontWeight: hasData ? "bold" : "normal",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {date.getDate()}
+                    </div>
+                  </div>
+                );
+              }}
+            />
+          )}
+        </Popover>
+      </>
+    ),
+    [
+      anchorEl,
+      dateRange,
+      handleCloseCalendar,
+      handleOpenCalendar,
+      openCalendar,
+      validDateSet,
+    ],
+  );
+
+  const toolbarButtons = useMemo(
+    () => (
+      <>
+        {onRequestBudget && (
+          <PrimaryButton
+            title="Request Budget"
+            handleSubmit={onRequestBudget}
+          />
+        )}
+      </>
+    ),
+    [onRequestBudget],
+  );
+
+  const exportControls = useMemo(
+    () => exportData ? (
+      <PrimaryButton title="Export" handleSubmit={handleExportPass} />
+    ) : undefined,
+    [exportData, handleExportPass],
+  );
+
+  if (isLoading) {
+    if (annaualExpense) {
+      const expenseColumns = tableColumns.length
+        ? tableColumns
+        : [
+            { field: "srNo", width: 100 },
+            { field: "expanseName", flex: 1 },
+            { field: "expanseType", flex: 1 },
+            { field: "projectedAmount", flex: 1 },
+            { field: "actualAmount", flex: 1 },
+            { field: "dueDate", flex: 1 },
+            { field: "status", flex: 1 },
+          ];
+
+      return (
+        <WidgetSection title="Annual Expenses" border>
+          <div className="w-full min-w-0 space-y-4" aria-busy="true">
+            <div className="grid min-w-0 grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+              <div className="h-10 w-full max-w-64 animate-pulse rounded-md bg-gray-100" />
+              <div className="flex items-center justify-center gap-2">
+                <div className="h-9 w-28 animate-pulse rounded-md bg-gray-100" />
+                <div className="h-9 w-28 animate-pulse rounded-md bg-gray-100" />
+                <div className="h-9 w-9 animate-pulse rounded-md bg-gray-100" />
+              </div>
+              <div className="h-9 w-20 animate-pulse rounded-md bg-gray-100 md:justify-self-end" />
+            </div>
+            <div className="min-w-0 overflow-hidden rounded-md">
+              <AgTable
+                data={[]}
+                columns={expenseColumns}
+                loading
+                showTableControls={false}
+                hideTitle
+                tableHeight={350}
+              />
+            </div>
+          </div>
+        </WidgetSection>
+      );
+    }
+
+    return (
+      <div className="w-full min-w-0 overflow-hidden rounded-lg border border-gray-200" aria-busy="true">
+        <TableLoadingSkeleton columns={tableColumns.length ? tableColumns : Array.from({ length: 7 }, (_, index) => ({ field: `loading-${index}`, flex: 1 }))} />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -831,118 +1099,18 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         border
       >
         <div className="flex flex-col gap-4 rounded-md">
-          {(exportData || onRequestBudget) && (
-            <div className="flex justify-end gap-2">
-              {exportData && (
-                <PrimaryButton title="Export" handleSubmit={handleExportPass} />
-              )}
-              {onRequestBudget && (
-                <PrimaryButton
-                  title="Request Budget"
-                  padding="px-5 py-2"
-                  fontSize="text-base"
-                  handleSubmit={onRequestBudget}
-                />
-              )}
-            </div>
-          )}
-
-          <div className="flex justify-end">
-            <Popover
-              open={openCalendar}
-              anchorEl={anchorEl}
-              onClose={handleCloseCalendar}
-              anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-            >
-              {dateRange.length > 0 && (
-                <DateRangePicker
-                  onChange={(item) => setDateRange([item.selection])}
-                  moveRangeOnFirstSelection={false}
-                  ranges={dateRange}
-                  direction="vertical"
-                  dayContentRenderer={(date) => {
-                    const dateStr = dayjs(date).format("YYYY-MM-DD");
-                    const hasData = validDateSet.has(dateStr);
-                    return (
-                      <div className="overflow-hidden">
-                        <div
-                          style={{
-                            backgroundColor: hasData ? "white" : "transparent",
-                            borderBottom: hasData ? "4px solid #1E3D73" : "",
-                            borderTopLeftRadius: "5px",
-                            borderTopRightRadius: "5px",
-                            height: "25px",
-                            width: "25px",
-                            fontWeight: hasData ? "bold" : "normal",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          {date.getDate()}
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-              )}
-            </Popover>
-          </div>
-
-          <div className="flex justify-center items-center">
-            {dateRange.length > 0 && dateRange[0] && (
-              <div className="flex justify-center items-center gap-2">
-                {/* Date information here */}
-
-                <div className="flex items-center gap-2  justify-center">
-                  <div className="px-6 py-1 rounded-md border-primary border-[1px]">
-                    <span className="text-gray-600 text-content font-pregular">
-                      {dateRange.length > 0 &&
-                        dateRange[0] &&
-                        dayjs(dateRange[0].startDate).format("DD MMM YYYY")}
-                    </span>{" "}
-                  </div>
-
-                  <div className="px-6 py-1 rounded-md border-primary border-[1px]">
-                    <span className="text-gray-600 text-content font-pregular">
-                      {dateRange.length > 0 &&
-                        dateRange[0] &&
-                        dayjs(dateRange[0].endDate).format("DD MMM YYYY")}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  className="p-2 rounded-md bg-primary text-white cursor-pointer hover:bg-[#1E3D55]"
-                  onClick={handleOpenCalendar}
-                >
-                  <MdCalendarToday size={19} />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {filteredRows.length > 0 ? (
           <AgTable
-              search
-              data={filteredRows}
-              columns={tableColumns}
-              tableRef={agGridRef}
-              tableHeight={350}
-              getRowStyle={({ data }) =>
-                data?.isDeleted
-                  ? {
-                      backgroundColor: "#eef1f5",
-                      color: "#6b7280",
-                      opacity: 0.82,
-                    }
-                  : undefined
-              }
-            />
-          ) : (
-            <div className="h-96 flex justify-center items-center text-muted">
-              No data available
-            </div>
-          )}
+            toolbarDateControls={dateControls}
+            toolbarActions={toolbarButtons}
+            exportAction={exportControls}
+            showDateControls={false}
+            search
+            data={filteredRows}
+            columns={tableColumns}
+            tableRef={agGridRef}
+            tableHeight={350}
+            getRowStyle={getBudgetRowStyle}
+          />
         </div>
       </WidgetSection>
 
@@ -957,6 +1125,10 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             <DetalisFormatted
               title="Expense Name"
               detail={viewBudget.expanseName || "-"}
+            />
+            <DetalisFormatted
+              title="Requested By"
+              detail={getUserName(viewBudget.requestedBy)}
             />
             <DetalisFormatted
               title="Expense Type"
@@ -975,13 +1147,28 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
               detail={`INR ${inrFormat(normalizeBudgetAmount(viewBudget.actualAmountRaw ?? viewBudget.actualAmount))}`}
             />
             <DetalisFormatted
+              title="Paid Amount"
+              detail={`INR ${inrFormat(viewBudget.financeAmountRaw || 0)}`}
+            />
+            <DetalisFormatted
+              title="Paid Amount History"
+              detail={
+                <PaidAmountHistory
+                  history={viewBudget.financeAmountHistory}
+                  currentAmount={viewBudget.financeAmountRaw}
+                  currentDate={viewBudget.financeAmountDate}
+                />
+              }
+            />
+            <DetalisFormatted
+              title="Remaining Amount"
+              detail={`INR ${inrFormat(viewBudget.remainingAmountRaw ?? (normalizeBudgetAmount(viewBudget.actualAmountRaw ?? viewBudget.actualAmount) - Number(viewBudget.financeAmountRaw || 0)))}`}
+            />
+            <DetalisFormatted
               title="Unit"
               detail={viewBudget.unitName || "-"}
             />
-            <DetalisFormatted
-              title="Unit No"
-              detail={viewBudget.unit || "-"}
-            />
+            <DetalisFormatted title="Unit No" detail={viewBudget.unit || "-"} />
             <DetalisFormatted
               title="Building"
               detail={viewBudget.building || "-"}
@@ -990,11 +1177,14 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
               title="Due Date"
               detail={
                 viewBudget.dueDateRaw && dayjs(viewBudget.dueDateRaw).isValid()
-                  ? new Date(viewBudget.dueDateRaw).toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                    })
+                  ? new Date(viewBudget.dueDateRaw).toLocaleDateString(
+                      "en-IN",
+                      {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      },
+                    )
                   : viewBudget.dueDate || "-"
               }
             />
@@ -1005,12 +1195,16 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             <DetalisFormatted
               title="Invoice Date"
               detail={
-                viewBudget.invoiceDate && dayjs(viewBudget.invoiceDate).isValid()
-                  ? new Date(viewBudget.invoiceDate).toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                    })
+                viewBudget.invoiceDate &&
+                dayjs(viewBudget.invoiceDate).isValid()
+                  ? new Date(viewBudget.invoiceDate).toLocaleDateString(
+                      "en-IN",
+                      {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      },
+                    )
                   : "-"
               }
             />
@@ -1030,28 +1224,34 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             />
             <DetalisFormatted
               title="Invoice File"
-              detail={viewInvoiceFiles.length ? (
-                <span className="flex flex-wrap gap-2 max-w-full">
-                  {viewInvoiceFiles.map((file, index) => (
-                    <Chip
-                      key={file.id || `${file.link}-${index}`}
-                      component="a"
-                      href={file.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      clickable
-                      label={file.name.length > 28
-                        ? `${file.name.slice(0, 20)}...${file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ""}`
-                        : file.name}
-                      title={file.name}
-                      size="small"
-                      variant="outlined"
-                      color="primary"
-                      sx={{ maxWidth: "100%" }}
-                    />
-                  ))}
-                </span>
-              ) : "-"}
+              detail={
+                viewInvoiceFiles.length ? (
+                  <span className="flex flex-wrap gap-2 max-w-full">
+                    {viewInvoiceFiles.map((file, index) => (
+                      <Chip
+                        key={file.id || `${file.link}-${index}`}
+                        component="a"
+                        href={file.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        clickable
+                        label={
+                          file.name.length > 28
+                            ? `${file.name.slice(0, 20)}...${file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ""}`
+                            : file.name
+                        }
+                        title={file.name}
+                        size="small"
+                        variant="outlined"
+                        color="primary"
+                        sx={{ maxWidth: "100%" }}
+                      />
+                    ))}
+                  </span>
+                ) : (
+                  "-"
+                )
+              }
             />
             {viewBudget.isDeleted ? (
               <DetalisFormatted
@@ -1083,7 +1283,9 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             //     previewType="pdf"
             //   />
             // )}
-              render={({ field }) => <InvoiceFilesInput {...field} id="budget-invoice-upload" />}
+            render={({ field }) => (
+              <AttachmentFilesInput {...field} id="budget-invoice-upload" />
+            )}
           />
           <div className="text-right">
             <PrimaryButton
@@ -1096,48 +1298,46 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         </form>
       </MuiModal>
       <Menu
-  anchorEl={actionAnchorEl}
-  open={Boolean(actionAnchorEl)}
-  onClose={handleCloseActionMenu}
-  anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-  transformOrigin={{ vertical: "top", horizontal: "center" }}
-  slotProps={{
-    paper: {
-      sx: {
-        mt: 0.8,
-        minWidth: 120,
-        borderRadius: "8px",
-        overflow: "hidden",
-        boxShadow: "0 8px 18px rgba(15, 23, 42, 0.18)",
-      },
-    },
-    list: { sx: { p: 0 } },
-  }}
->
- {/* (For edit & upload invoice button) */}
-  <MenuItem
-    sx={{
-      justifyContent: "flex-start",
-      fontWeight: 500,
-      color: "#1E3D73",
-      py: 1.1,
-      // borderBottom:
-      //   actionRow?.status === "Approved" ? "1px solid #D1D5DB" : "none",
-    }}
-    onClick={() => {
-      if (actionRow) {
-        handleOpenEditModal(actionRow);
-      }
-      handleCloseActionMenu();
-    }}
-  >
-    Edit
-  </MenuItem>
+        anchorEl={actionAnchorEl}
+        open={Boolean(actionAnchorEl)}
+        onClose={handleCloseActionMenu}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{
+          paper: {
+            sx: {
+              mt: 0.8,
+              minWidth: 120,
+              borderRadius: "8px",
+              overflow: "hidden",
+              boxShadow: "0 8px 18px rgba(15, 23, 42, 0.18)",
+            },
+          },
+          list: { sx: { p: 0 } },
+        }}
+      >
+        {/* (For edit & upload invoice button) */}
+        <MenuItem
+          sx={{
+            justifyContent: "flex-start",
+            fontWeight: 500,
+            color: "#1E3D73",
+            py: 1.1,
+            // borderBottom:
+            //   actionRow?.status === "Approved" ? "1px solid #D1D5DB" : "none",
+          }}
+          onClick={() => {
+            if (actionRow) {
+              handleOpenEditModal(actionRow);
+            }
+            handleCloseActionMenu();
+          }}
+        >
+          Edit
+        </MenuItem>
 
-  
-
-  {/* For Only Edit Button  */}
-   {/* {actionRow?.status !== "Approved" && (
+        {/* For Only Edit Button  */}
+        {/* {actionRow?.status !== "Approved" && (
     <MenuItem
       sx={{
         justifyContent: "flex-start",
@@ -1156,8 +1356,8 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
     </MenuItem>
   )} */}
 
-{/* For  Only Upload Invoice Button */}
-  {/* {actionRow?.status === "Approved" && (
+        {/* For  Only Upload Invoice Button */}
+        {/* {actionRow?.status === "Approved" && (
     <MenuItem
       sx={{
         justifyContent: "flex-start", // 👉 left side
@@ -1174,7 +1374,7 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
       Upload Invoice
     </MenuItem>
   )} */}
-</Menu>
+      </Menu>
       <MuiModal
         open={editModalOpen}
         onClose={() => setEditModalOpen(false)}
@@ -1185,7 +1385,12 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             name="expanseName"
             control={editControl}
             render={({ field }) => (
-                <TextField {...field} label="Expense Name" fullWidth size="small" />
+              <TextField
+                {...field}
+                label="Expense Name"
+                fullWidth
+                size="small"
+              />
               // <TextField {...field} label="Expense Name" fullWidth size="small" disabled />
             )}
           />
@@ -1196,9 +1401,13 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             render={({ field }) => (
               <FormControl fullWidth>
                 <Select {...field} size="small" displayEmpty>
-                  <MenuItem value="" disabled>Select Expense Type</MenuItem>
+                  <MenuItem value="" disabled>
+                    Select Expense Type
+                  </MenuItem>
                   {expenseTypes.map((type) => (
-                    <MenuItem key={type} value={type}>{type}</MenuItem>
+                    <MenuItem key={type} value={type}>
+                      {type}
+                    </MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -1214,11 +1423,42 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                   <MenuItem value={field.value || ""}>
                     {field.value || "Select Payment Type"}
                   </MenuItem> */}
-                   <Select {...field} size="small" displayEmpty>
-                  <MenuItem value="" disabled>Select Payment Type</MenuItem>
+                <Select {...field} size="small" displayEmpty>
+                  <MenuItem value="" disabled>
+                    Select Payment Type
+                  </MenuItem>
                   <MenuItem value="One Time">One Time</MenuItem>
                   {/* <MenuItem value="Recurring">Recurring</MenuItem> */}
                 </Select>
+              </FormControl>
+            )}
+          />
+
+          <Controller
+            name="vendor"
+            control={editControl}
+            render={({ field, fieldState }) => (
+              <FormControl fullWidth error={!!fieldState.error}>
+                <Select
+                  {...field}
+                  size="small"
+                  displayEmpty
+                  disabled={editVendorsLoading}
+                >
+                  <MenuItem value="">
+                    {editVendorsLoading ? "Loading Vendors..." : "No Vendor (Optional)"}
+                  </MenuItem>
+                  {editVendors.map((vendor) => (
+                    <MenuItem key={vendor._id} value={vendor._id}>
+                      {vendor.companyName || vendor.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+                {fieldState.error && (
+                  <p className="mt-1 text-xs text-red-600">
+                    {fieldState.error.message}
+                  </p>
+                )}
               </FormControl>
             )}
           />
@@ -1232,10 +1472,14 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                   <MenuItem value={field.value || ""}>
                     {field.value || "Select Building"}
                   </MenuItem> */}
-                   <Select {...field} size="small" displayEmpty>
-                  <MenuItem value="" disabled>Select Building</MenuItem>
+                <Select {...field} size="small" displayEmpty>
+                  <MenuItem value="" disabled>
+                    Select Building
+                  </MenuItem>
                   {editBuildings.map(([id, name]) => (
-                    <MenuItem key={id} value={id}>{name}</MenuItem>
+                    <MenuItem key={id} value={id}>
+                      {name}
+                    </MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -1251,12 +1495,18 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
                   <MenuItem value={field.value || ""}>
                     {field.value || "Select Unit"}
                   </MenuItem> */}
-                  <Select {...field} size="small" displayEmpty>
-                  <MenuItem value="" disabled>Select Unit</MenuItem>
+                <Select {...field} size="small" displayEmpty>
+                  <MenuItem value="" disabled>
+                    Select Unit
+                  </MenuItem>
                   {units
-                    .filter((unit) => unit?.building?._id === selectedEditBuilding)
+                    .filter(
+                      (unit) => unit?.building?._id === selectedEditBuilding,
+                    )
                     .map((unit) => (
-                      <MenuItem key={unit._id} value={unit._id}>{unit.unitNo}</MenuItem>
+                      <MenuItem key={unit._id} value={unit._id}>
+                        {unit.unitNo}
+                      </MenuItem>
                     ))}
                 </Select>
               </FormControl>
@@ -1325,21 +1575,22 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
             />
           )}
 
-          {isSelectedBudgetApproved &&
-          !selectedRow?.invoiceAttached && (
-              <Controller
-                name="invoiceImage"
-                control={editControl}
-                // render={({ field }) => (
-                //   <UploadFileInput
-                //     value={field.value}
-                //     onChange={field.onChange}
-                //     allowedExtensions={["pdf"]}
-                //     previewType="pdf"
-                //   />
-                // )}
-                     render={({ field }) => <InvoiceFilesInput {...field} id="edit-budget-invoice-upload" />}
-              />
+          {isSelectedBudgetApproved && (
+            <Controller
+              name="invoiceImage"
+              control={editControl}
+              // render={({ field }) => (
+              //   <UploadFileInput
+              //     value={field.value}
+              //     onChange={field.onChange}
+              //     allowedExtensions={["pdf"]}
+              //     previewType="pdf"
+              //   />
+              // )}
+              render={({ field }) => (
+                <AttachmentFilesInput {...field} id="edit-budget-invoice-upload" />
+              )}
+            />
           )}
           <div className="flex justify-center">
             <PrimaryButton
@@ -1366,9 +1617,11 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
               target="_blank"
               rel="noreferrer"
               clickable
-              label={file.name.length > 28
-                ? `${file.name.slice(0, 20)}...${file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ""}`
-                : file.name}
+              label={
+                file.name.length > 28
+                  ? `${file.name.slice(0, 20)}...${file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ""}`
+                  : file.name
+              }
               title={file.name}
               size="small"
               variant="outlined"
@@ -1384,7 +1637,9 @@ const { mutate: updateBudgetMutation, isPending: isUpdatePending } =
         onConfirm={confirmBudgetAction}
         title={confirmationContent?.title}
         message={confirmationContent?.message}
-        confirmText={confirmationAction?.type === "restore" ? "Restore" : "Delete"}
+        confirmText={
+          confirmationAction?.type === "restore" ? "Restore" : "Delete"
+        }
         isLoading={isDeletePending || isRestorePending}
       />
     </>

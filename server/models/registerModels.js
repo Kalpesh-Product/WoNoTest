@@ -24,6 +24,7 @@ require("./sales/Lead");
 require("./sales/ClientService");
 require("./sales/CoworkingClient");
 require("./sales/WorkationClients");
+require("./sales/AlternateClients");
 require("./sales/CoworkingMembers");
 
 //Tickets
@@ -58,6 +59,10 @@ require("./hr/Vendor");
 //Performance
 require("./performances/kraKpaRole");
 require("./performances/kraKpaTask");
+require("./performances/KraKpaIndividualMonthlyKpa");
+require("./performances/KraKpaSelfKra");
+require("./performances/KraKpaDueTask");
+require("./performances/KraKpaDailyLog");
 
 //Events
 require("./events/Events");

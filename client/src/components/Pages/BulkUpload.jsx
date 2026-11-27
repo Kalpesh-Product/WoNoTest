@@ -17,6 +17,7 @@ import { toast } from "sonner";
 //import humanDate from "../../utils/humanDateForamt";
 import bulkInsertRoutes from "../../constants/bulkInsertRoutes";
 import formatDateTime from "../../utils/formatDateTime";
+import AdminLoadingSkeleton from "../../pages/Dashboard/AdminDashboard/AdminLoadingSkeleton";
 const normalizeTemplateName = (value) =>
   String(value || "")
     .trim()
@@ -126,19 +127,6 @@ const frontendSalesTemplateLabels = [
 ];
 
 const frontendItMaintenanceTemplateLabels = [
-  {
-    match: [
-      "amc records",
-      "amc record",
-      "it amc records",
-      "amc records it",
-      "amc records maintenance",
-      "amc records it and maintainence",
-      "amc records it and maintenance",
-    ],
-    label: "AMC Records - IT & Maintainence",
-    sourceDepartmentIds: [IT_DEPARTMENT_ID],
-  },
   {
     match: [
       "maintenance weekly shift schedule",
@@ -437,7 +425,10 @@ export default function BulkUpload() {
       enabled: !!deptDetails?._id,
     });
 
-  const { data: sourceDepartmentTemplates = [] } = useQuery({
+  const {
+    data: sourceDepartmentTemplates = [],
+    isPending: isSourceTemplatesPending,
+  } = useQuery({
     queryKey: [
       "department-templates",
       "source",
@@ -464,7 +455,7 @@ export default function BulkUpload() {
     },
     enabled: !!deptDetails?._id && sourceDepartmentIds.length > 0,
   });
-  const { data: buildings = [] } = useQuery({
+  const { data: buildings = [], isPending: isBuildingsPending } = useQuery({
     queryKey: ["company-buildings", deptDetails?._id],
     queryFn: async () => {
       const response = await axios.get("/api/company/buildings");
@@ -853,6 +844,8 @@ export default function BulkUpload() {
       displayName: template.displayName,
       documentLink: template.documentLink,
       isActive: "Active",
+      dateRaw: downloadedAtByTemplate[getTemplateTimestampKey(template)] || template.downloadedAt || null,
+      updatedAtRaw: uploadedAtByTemplate[getTemplateRowId(template)] || template.uploadedAt || null,
       date: formatTemplateTimestamp(
         downloadedAtByTemplate[getTemplateTimestampKey(template)] ||
           template.downloadedAt,
@@ -945,7 +938,11 @@ export default function BulkUpload() {
     <div className=" flex flex-col gap-4">
       <PageFrame>
         <AgTable
+          loading={isTemplatesPending}
           data={formattedTemplates}
+          search
+          dateColumn="updatedAt"
+          dateRangePlaceholders
           columns={templateColumns}
           formatDate={true}
           tableTitle={"Bulk Upload Data templates"}
@@ -994,11 +991,18 @@ export default function BulkUpload() {
                         //     {item.name}
                         //   </MenuItem>
                         // ))}
-                      templateOptions.map((item) => (
-                        <MenuItem key={item.id} value={item.id}>
-                          {item.displayName}
-                        </MenuItem>
-                      ))
+                      !!deptDetails?._id &&
+                      (isTemplatesPending ||
+                        (sourceDepartmentIds.length > 0 &&
+                          isSourceTemplatesPending)) ? (
+                        <AdminLoadingSkeleton variant="option" />
+                      ) : (
+                        templateOptions.map((item) => (
+                          <MenuItem key={item.id} value={item.id}>
+                            {item.displayName}
+                          </MenuItem>
+                        ))
+                      )
                     }
                   </TextField>
                 )}
@@ -1039,11 +1043,15 @@ export default function BulkUpload() {
                       <MenuItem value="" disabled>
                         Select a Building
                       </MenuItem>
-                      {buildings.map((building) => (
-                        <MenuItem key={building._id} value={building._id}>
-                          {building.buildingName}
-                        </MenuItem>
-                      ))}
+                      {!deptDetails?._id || !isBuildingsPending ? (
+                        buildings.map((building) => (
+                          <MenuItem key={building._id} value={building._id}>
+                            {building.buildingName}
+                          </MenuItem>
+                        ))
+                      ) : (
+                        <AdminLoadingSkeleton variant="option" />
+                      )}
                     </TextField>
                   )}
                 />

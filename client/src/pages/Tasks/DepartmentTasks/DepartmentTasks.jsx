@@ -8,7 +8,7 @@ import { setSelectedDepartment } from "../../../redux/slices/performanceSlice";
 import { useTopDepartment } from "../../../hooks/useTopDepartment";
 import useAuth from "../../../hooks/useAuth";
 import PageFrame from "../../../components/Pages/PageFrame";
-import { CircularProgress, Popover } from "@mui/material";
+import { Popover, Skeleton } from "@mui/material";
 import { useMemo, useState } from "react";
 import dayjs from "dayjs";
 import { DateRangePicker } from "react-date-range";
@@ -58,7 +58,7 @@ const DepartmentTasks = () => {
   };
 
   useTopDepartment({
-    additionalTopUserIds: ["6961fcd737afa664ab215d10"], // Kiran 
+    additionalTopUserIds: ["6961fcd737afa664ab215d10"], // Kiran
     onNotTop: () => {
       dispatch(setSelectedDepartment(currentDepartmentId));
       navigate(`/app/tasks/department-tasks/${currentDepartment}`);
@@ -67,7 +67,7 @@ const DepartmentTasks = () => {
 
   const fetchDepartments = async () => {
     try {
-      const response = await axios.get("api/tasks/get-depts-tasks", {
+      const response = await axios.get("/api/tasks/get-depts-tasks", {
         params: { month: selectedMonth },
       });
       return response.data;
@@ -89,9 +89,9 @@ const DepartmentTasks = () => {
           pending: summary.pending + (Number(item?.pendingTasks) || 0),
           completed: summary.completed + (Number(item?.completedTasks) || 0),
         }),
-        { total: 0, pending: 0, completed: 0 }
+        { total: 0, pending: 0, completed: 0 },
       ),
-    [fetchedDepartments]
+    [fetchedDepartments],
   );
 
   const departmentColumns = [
@@ -124,14 +124,17 @@ const DepartmentTasks = () => {
       <PageFrame>
         <WidgetSection layout={1} padding>
           {departmentLoading ? (
-            <div className="flex justify-center items-center py-20">
-              <CircularProgress />
+            <div className="space-y-4 py-3">
+              <Skeleton variant="text" width="40%" height={36} />
+              <Skeleton variant="rounded" height={38} />
+              {Array.from({ length: 6 }).map((_, index) => (
+                <Skeleton key={index} variant="rounded" height={42} />
+              ))}
             </div>
           ) : (
             <>
               {/* ✅ Header */}
               <div className="w-full pb-3">
-                
                 {/* Heading */}
                 <div className="flex justify-between items-center gap-3 flex-wrap">
                   <span className="text-title text-primary font-pmedium uppercase">
@@ -174,10 +177,10 @@ const DepartmentTasks = () => {
                     </div>
                   </div>
                 </div>
-
               </div>
 
               <AgTable
+                showDateControls={false}
                 data={fetchedDepartments.map((item, index) => ({
                   srNo: index + 1,
                   mongoId: item.department?._id,
@@ -188,8 +191,10 @@ const DepartmentTasks = () => {
                 }))}
                 columns={departmentColumns}
                 tableTitle="ACTIVE DEPARTMENT WISE TASKS"
+                search={false}
                 hideTitle
                 hideFilter
+                loading={departmentLoading}
               />
             </>
           )}

@@ -17,8 +17,8 @@ import LeadsLayout from "../SalesDashboard/ViewClients/LeadsLayout";
 import InvestorOperationalCharts from "./InvestorOperationalCharts";
 import NormalBarGraph from "../../../components/graphs/NormalBarGraph";
 import { useCurrency } from "../../../context/CurrencyContext";
+import { isDayPassRevenue } from "../../../utils/dayPassRevenue";
 import investorBanner from "../../../assets/investor/banner-investor.png";
-import bizNestLogo from "../../../assets/biznest/biznest_logo.jpg";
 import {
   MdBarChart,
   MdCalendarMonth,
@@ -47,6 +47,19 @@ const APPRECIATION_BASE_VALUATION = 60_000_000;
 const APPRECIATION_MONTHLY_INCREMENT = 700_000;
 const APPRECIATION_PROJECTION_START_INDEX = 5;
 const INVESTOR_HARDCODED_DESKS = 750;
+const INVESTOR_PROJECTED_INCOME_UPLIFT_BY_FISCAL_MONTH = {
+  10: 1_500_000,
+  11: 1_500_000,
+};
+const INVESTOR_PROJECTED_EXPENSE_UPLIFT_BY_FISCAL_MONTH = {
+  10: 750_000,
+  11: 750_000,
+};
+const getInvestorProjectedMonthValue = (
+  average,
+  monthIndex,
+  upliftByMonth,
+) => average + (upliftByMonth[monthIndex] || 0);
 const INVESTOR_INVENTORY_OCCUPANCY_DATA = [
   { name: "Apr-26", occupied: 627, remaining: 123, total: 750, isUpcoming: false },
   { name: "May-26", occupied: 634, remaining: 116, total: 750, isUpcoming: false },
@@ -67,6 +80,61 @@ const formatGraphAmount = (amount, currency, convert, options = {}) =>
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(Math.trunc(convert(amount)));
+
+const INVESTOR_CURRENCY_SYMBOLS = {
+  INR: "₹",
+  USD: "$",
+};
+
+const AED_TOOLTIP_SYMBOL = `<span role="img" aria-label="AED" style="position:relative;display:inline-block;width:1em;height:1em;flex:0 0 1em;align-self:center;">
+  <span style="position:absolute;left:0.2em;top:0.06em;width:0.7em;height:0.88em;border:0.13em solid currentColor;border-left-width:0.18em;border-radius:0 0.55em 0.55em 0;box-sizing:border-box;"></span>
+  <span style="position:absolute;left:0;top:0.34em;width:1em;height:0.12em;border-radius:0.12em;background:currentColor;"></span>
+  <span style="position:absolute;left:0;top:0.62em;width:1em;height:0.12em;border-radius:0.12em;background:currentColor;"></span>
+</span>`;
+
+const AedCurrencySymbol = () => (
+  <span
+    role="img"
+    aria-label="AED"
+    className="relative inline-block shrink-0 self-center"
+    style={{ width: "1em", height: "1em" }}
+  >
+    <span
+      className="absolute box-border"
+      style={{
+        left: "0.2em",
+        top: "0.06em",
+        width: "0.7em",
+        height: "0.88em",
+        border: "0.13em solid currentColor",
+        borderLeftWidth: "0.18em",
+        borderRadius: "0 0.55em 0.55em 0",
+      }}
+    />
+    <span
+      className="absolute left-0 rounded"
+      style={{ top: "0.34em", width: "1em", height: "0.12em", background: "currentColor" }}
+    />
+    <span
+      className="absolute left-0 rounded"
+      style={{ top: "0.62em", width: "1em", height: "0.12em", background: "currentColor" }}
+    />
+  </span>
+);
+
+const InvestorCurrencyAmount = ({ currency, value, suffix = "" }) => (
+  <span className="inline-flex items-center gap-[0.3em] whitespace-nowrap leading-none">
+    {currency === "AED" ? (
+      <AedCurrencySymbol />
+    ) : (
+      <span>{INVESTOR_CURRENCY_SYMBOLS[currency] || currency}</span>
+    )}
+    <span>
+      {value}
+      {suffix}
+    </span>
+  </span>
+);
 
 const formatGraphScaleAmount = (
   amount,
@@ -100,6 +168,17 @@ const BizNestTitle = ({ children, prefix, monochrome = false }) => (
         {children}
       </span>
     ) : null}
+  </span>
+);
+
+const InvestorHeaderLogo = ({ compact = false }) => (
+  <span
+    aria-label={compact ? "BIZNEST" : "BIZ NEST"}
+    className="inline-flex items-baseline whitespace-nowrap text-[1em] normal-case leading-none text-[#2a2525]"
+  >
+    <span>BI</span>
+    <span className="text-[#e33434]">Z</span>
+    <span>{compact ? "N" : "\u00a0N"}<span className="lowercase">est</span></span>
   </span>
 );
 
@@ -182,7 +261,7 @@ const InvestorDashboardCards = ({
     {
       title: "Average Unique Clients",
       period: currentFiscalYear,
-      value: averageUniqueClients.toFixed(2),
+      value: Math.round(averageUniqueClients).toLocaleString("en-IN"),
       permission: PERMISSIONS.INVESTOR_AVERAGE_UNIQUE_CLIENTS_CARD.value,
       clickable: false,
       icon: MdGroups,
@@ -272,7 +351,7 @@ const InvestorDashboardCards = ({
             {...(card.clickable === false
               ? {}
               : { type: "button", onClick: () => navigate(card.route) })}
-            className={`relative flex min-h-[92px] items-center rounded-lg border border-[#e8ecf4] bg-white px-5 py-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+            className={`relative flex min-h-[92px] items-center rounded-lg border border-[#e8ecf4] bg-white px-5 py-4 text-left shadow-sm ${
               card.suffix ? "gap-2" : "gap-4"
             }`}
           >
@@ -382,33 +461,52 @@ const InvestorDashboardCards = ({
 
 const InvestorSnapshotSection = ({
   format,
+  currency,
   hasPermission,
   perSqFtFinancialsByYear = {},
   currentAssetValueOwned = APPRECIATION_BASE_VALUATION,
   currentExitInventory = 0,
   currentProjectedFinancials = {},
   actualFinancialsByYear = {},
+  snapshotFinancialsByYear,
+  snapshotRoute,
 }) => {
+  const snapshotNavigate = useNavigate();
   const [calendarAnchorEl, setCalendarAnchorEl] = useState(null);
   const [calendarValue, setCalendarValue] = useState(() => dayjs("2025-04-01"));
   const isCalendarOpen = Boolean(calendarAnchorEl);
+  const formatCurrency = (amount, suffix = "") => (
+    <InvestorCurrencyAmount
+      currency={currency}
+      value={format(amount)}
+      suffix={suffix}
+    />
+  );
   const getPerSqFtRows = (fiscalYear) => {
-    const values = perSqFtFinancialsByYear[fiscalYear] || {};
+    const totalSqFt = Number(perSqFtFinancialsByYear[fiscalYear]?.totalSqFt) || 0;
+    const financials = financialsForYear(fiscalYear);
+    const income = Number(financials.income) || 0;
+    const expense = Number(financials.expense) || 0;
+    const values = {
+      income: totalSqFt > 0 ? income / totalSqFt : 0,
+      expense: totalSqFt > 0 ? expense / totalSqFt : 0,
+      profitLoss: totalSqFt > 0 ? (income - expense) / totalSqFt : 0,
+    };
 
     return [
       {
         label: "Per Sq. Ft. Income",
-        value: format(values.income || 0),
+        value: formatCurrency(Math.round(values.income || 0)),
         tone: "text-[#12a573]",
       },
       {
         label: "Per Sq. Ft. Expense",
-        value: format(values.expense || 0),
+        value: formatCurrency(Math.round(values.expense || 0)),
         tone: "text-[#f04a4a]",
       },
       {
         label: "Per Sq. Ft. Profit/Loss",
-        value: format(values.profitLoss || 0),
+        value: formatCurrency(Math.round(values.profitLoss || 0)),
         tone:
           (values.profitLoss || 0) >= 0
             ? "text-[#12a573]"
@@ -416,19 +514,31 @@ const InvestorSnapshotSection = ({
       },
     ];
   };
+  const getTotalSqFt = (fiscalYear) =>
+    Math.round(
+      Number(perSqFtFinancialsByYear[fiscalYear]?.totalSqFt) || 0,
+    ).toLocaleString("en-IN");
+  const financialsForYear = (year) => snapshotFinancialsByYear?.[year] ||
+    (year === "FY 2026-27" ? {
+      income: currentProjectedFinancials.revenue || 0,
+      expense: currentProjectedFinancials.expense || 0,
+      profitLoss: currentProjectedFinancials.profitLoss || 0,
+    } : actualFinancialsByYear[year] || {});
   const cards = [
     {
       title: "FY - 2026-27 - PROJECTIONS",
+      perSqFtTitle: "FY 2026-27 - TOTAL SQ FT",
+      perSqFtTotal: getTotalSqFt("FY 2026-27"),
       icon: InvestorBarsIcon,
       tone: "text-[#12a573] bg-[#eafbf3]",
       rows: [
-        { label: "Revenues", value: format(currentProjectedFinancials.revenue || 0), tone: "text-[#12a573]" },
-        { label: "Expenses", value: format(currentProjectedFinancials.expense || 0), tone: "text-[#f04a4a]" },
+        { label: "Income", value: formatCurrency(financialsForYear("FY 2026-27").income || 0), tone: "text-[#12a573]" },
+        { label: "Expenses", value: formatCurrency(financialsForYear("FY 2026-27").expense || 0), tone: "text-[#f04a4a]" },
         {
           label: "Profit/Loss",
-          value: format(currentProjectedFinancials.profitLoss || 0),
+          value: formatCurrency(financialsForYear("FY 2026-27").profitLoss || 0),
           tone:
-            (currentProjectedFinancials.profitLoss || 0) >= 0
+            (financialsForYear("FY 2026-27").profitLoss || 0) >= 0
               ? "text-[#12a573]"
               : "text-[#f04a4a]",
         },
@@ -437,48 +547,52 @@ const InvestorSnapshotSection = ({
           value: `${Number(currentExitInventory).toLocaleString("en-IN")} Desks`,
           tone: "text-[#12a573]",
         },
-        { label: "Asset Owned", value: format(currentAssetValueOwned), tone: "text-[#12a573]" },
+        { label: "Asset Owned", value: formatCurrency(currentAssetValueOwned), tone: "text-[#12a573]" },
       ],
       perSqFtRows: getPerSqFtRows("FY 2026-27"),
     },
     {
       title: "FY - 2025-26 - PROJECTIONS",
+      perSqFtTitle: "FY 2025-26 - TOTAL SQ FT",
+      perSqFtTotal: getTotalSqFt("FY 2025-26"),
       icon: MdCalendarMonth,
       tone: "text-[#3F6291] bg-[#eaf0f8]",
       hasCalendar: true,
       rows: [
-        { label: "Revenues", value: format(actualFinancialsByYear["FY 2025-26"]?.income || 0), tone: "text-[#12a573]" },
-        { label: "Expenses", value: format(actualFinancialsByYear["FY 2025-26"]?.expense || 0), tone: "text-[#f04a4a]" },
+        { label: "Income", value: formatCurrency(financialsForYear("FY 2025-26")?.income || 0), tone: "text-[#12a573]" },
+        { label: "Expenses", value: formatCurrency(financialsForYear("FY 2025-26")?.expense || 0), tone: "text-[#f04a4a]" },
         {
           label: "Profit/Loss",
-          value: format(actualFinancialsByYear["FY 2025-26"]?.profitLoss || 0),
+          value: formatCurrency(financialsForYear("FY 2025-26")?.profitLoss || 0),
           tone:
-            (actualFinancialsByYear["FY 2025-26"]?.profitLoss || 0) >= 0
+            (financialsForYear("FY 2025-26")?.profitLoss || 0) >= 0
               ? "text-[#12a573]"
               : "text-[#f04a4a]",
         },
         { label: "Exit Inventory", value: "580 Desks", tone: "text-[#12a573]" },
-        { label: "Asset Owned", value: `${format(4_885_986)}+`, tone: "text-[#12a573]" },
+        { label: "Asset Owned", value: formatCurrency(4_885_986, "+"), tone: "text-[#12a573]" },
       ],
       perSqFtRows: getPerSqFtRows("FY 2025-26"),
     },
     {
       title: "FY - 2024-25 - PROJECTIONS",
+      perSqFtTitle: "FY 2024-25 - TOTAL SQ FT",
+      perSqFtTotal: getTotalSqFt("FY 2024-25"),
       icon: InvestorBarsIcon,
       tone: "text-[#3F6291] bg-[#eaf0f8]",
       rows: [
-        { label: "Revenues", value: format(actualFinancialsByYear["FY 2024-25"]?.income || 0), tone: "text-[#12a573]" },
-        { label: "Expenses", value: format(actualFinancialsByYear["FY 2024-25"]?.expense || 0), tone: "text-[#f04a4a]" },
+        { label: "Income", value: formatCurrency(financialsForYear("FY 2024-25")?.income || 0), tone: "text-[#12a573]" },
+        { label: "Expenses", value: formatCurrency(financialsForYear("FY 2024-25")?.expense || 0), tone: "text-[#f04a4a]" },
         {
           label: "Profit/Loss",
-          value: format(actualFinancialsByYear["FY 2024-25"]?.profitLoss || 0),
+          value: formatCurrency(financialsForYear("FY 2024-25")?.profitLoss || 0),
           tone:
-            (actualFinancialsByYear["FY 2024-25"]?.profitLoss || 0) >= 0
+            (financialsForYear("FY 2024-25")?.profitLoss || 0) >= 0
               ? "text-[#12a573]"
               : "text-[#f04a4a]",
         },
         { label: "Exit Inventory", value: "580 Desks", tone: "text-[#12a573]" },
-        { label: "Asset Owned", value: `${format(4_427_360)}+`, tone: "text-[#12a573]" },
+        { label: "Asset Owned", value: formatCurrency(4_427_360, "+"), tone: "text-[#12a573]" },
       ],
       perSqFtRows: getPerSqFtRows("FY 2024-25"),
     },
@@ -491,17 +605,23 @@ const InvestorSnapshotSection = ({
   return (
     <WidgetSection
       border
+      normalCase
       borderColor="#1E3D73"
       bodyBorderColor="#9FB2CF"
       title={
-        <span className="inline-flex h-5 items-center gap-2 text-[#1E3D73]">
-          <img
-            src={bizNestLogo}
-            alt="BIZ Nest"
-            className="block h-5 w-auto object-contain"
-          />
-          <span className="leading-5">3 YEARS SNAPSHOT</span>
-        </span>
+        <button type="button" onClick={() => snapshotRoute && snapshotNavigate(snapshotRoute)} className="inline-flex items-baseline gap-2 whitespace-nowrap text-left leading-none text-[#1E3D73]">
+          <span
+            aria-label="BIZNest"
+            className="inline-flex shrink-0 items-baseline whitespace-nowrap leading-none text-[#2a2525]"
+          >
+            <span>BI</span>
+            <span className="text-[#e33434]">Z</span>
+            <span>&nbsp;N<span className="lowercase">est</span></span>
+          </span>
+          <span className="inline-flex items-baseline leading-none">
+            3 YEARS SNAPSHOT - FY 2024-25 TO FY 2026-27
+          </span>
+        </button>
       }
     >
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -552,6 +672,10 @@ const InvestorSnapshotSection = ({
                 </div>
               </div>
               <div className="rounded-lg border border-[#e8ecf4] bg-white px-5 py-3 text-left shadow-sm">
+                <div className="mb-4 flex items-center justify-between gap-4 text-base font-pmedium text-[#1E3D73]">
+                  <span>{card.perSqFtTitle}</span>
+                  <span className="shrink-0">{card.perSqFtTotal}</span>
+                </div>
                 <div className="flex flex-col divide-y divide-[#edf1f6]">
                   {card.perSqFtRows.map((row) => (
                   <div
@@ -592,6 +716,17 @@ const InvestorSnapshotSection = ({
 
 const InvestorAnnualMonthlyMixIncome = ({ hasPermission }) => {
   const axios = useAxiosPrivate();
+  const { currency, convert } = useCurrency();
+
+  const formatMixIncomeTooltipAmount = (amount) => {
+    const formattedValue = formatGraphAmount(amount, currency, convert);
+
+    if (currency === "AED") {
+      return `<span style="display:inline-flex;align-items:center;gap:0.3em;direction:ltr;white-space:nowrap;font-size:inherit;line-height:1;vertical-align:middle;">${AED_TOOLTIP_SYMBOL}<span style="display:inline-block;line-height:1;">${formattedValue}</span></span>`;
+    }
+
+    return `${INVESTOR_CURRENCY_SYMBOLS[currency] || currency} ${formattedValue}`;
+  };
 
   const { data: simpleRevenue = [], isLoading } = useQuery({
     queryKey: ["simpleRevenue"],
@@ -603,58 +738,12 @@ const InvestorAnnualMonthlyMixIncome = ({ hasPermission }) => {
   });
 
   const paidRevenueData = useMemo(() => {
-    if (!simpleRevenue) return [];
-
-    const flatten = [];
-
-    simpleRevenue.meetingRevenue?.forEach((item) => {
-      flatten.push({
-        vertical: "Meeting",
-        revenue: getNumericAmount(item.taxable),
-        date: item.date,
-        normalizedStatus: isMeetingFinancePaid(item) ? "paid" : "unpaid",
-      });
-    });
-
-    simpleRevenue.alternateRevenues?.forEach((item) => {
-      flatten.push({
-        vertical: "Alternate",
-        revenue: getNumericAmount(item.taxableAmount),
-        date: item.invoiceCreationDate,
-        normalizedStatus: getNormalizedPaymentStatus(item.status),
-      });
-    });
-
-    simpleRevenue.virtualOfficeRevenues?.forEach((item) => {
-      flatten.push({
-        vertical: "Virtual Office",
-        revenue: getVirtualOfficeReportingAmount(item),
-        date: item.rentDate,
-        normalizedStatus: getNormalizedPaymentStatus(
-          item.rentStatus ?? item.status,
-        ),
-      });
-    });
-
-    simpleRevenue.workationRevenues?.forEach((item) => {
-      flatten.push({
-        vertical: "Workation",
-        revenue: getNumericAmount(item.taxableAmount),
-        date: item.date,
-        normalizedStatus: getNormalizedPaymentStatus(item.status),
-      });
-    });
-
-    simpleRevenue.coworkingRevenues?.forEach((item) => {
-      flatten.push({
-        vertical: "Co-Working",
-        revenue: getNumericAmount(item.revenue),
-        date: item.rentDate,
-        normalizedStatus: getNormalizedPaymentStatus(item.rentStatus),
-      });
-    });
-
-    return flatten.filter((item) => item.normalizedStatus === "paid");
+    return getInvestorIncomeRecords(simpleRevenue, { includeWorkation: true })
+      .filter((item) => item.normalizedStatus === "paid")
+      .map((item) => ({
+        ...item,
+        revenue: item.amount,
+      }));
   }, [simpleRevenue]);
 
   const investorMixIncomeData = useMemo(() => {
@@ -662,12 +751,22 @@ const InvestorAnnualMonthlyMixIncome = ({ hasPermission }) => {
     const fiscalStartYear = today.month() >= 3 ? today.year() : today.year() - 1;
     const fiscalStart = dayjs(`${fiscalStartYear}-04-01`).startOf("month");
     const fiscalEnd = fiscalStart.add(11, "month");
-    const projectionStart = today.startOf("month");
+    const delayedProjectionStart = today
+      .startOf("month")
+      .subtract(1, "month");
+    const projectionStart = delayedProjectionStart.isBefore(
+      fiscalStart,
+      "month",
+    )
+      ? fiscalStart
+      : delayedProjectionStart;
     const completedMonthCount = projectionStart.diff(fiscalStart, "month");
     const projectedVerticals = [
       "Co-Working",
+      "Flexy Desk",
       "Virtual Office",
       "Meeting",
+      "Day Pass",
       "Alternate",
     ];
 
@@ -710,9 +809,7 @@ const InvestorAnnualMonthlyMixIncome = ({ hasPermission }) => {
       });
     }
 
-    return [...completedFiscalYearData, ...projectedRecords].filter(
-      (item) => item.vertical !== "Workation",
-    );
+    return [...completedFiscalYearData, ...projectedRecords];
   }, [paidRevenueData]);
 
   if (!hasPermission(PERMISSIONS.INVESTOR_ANNUAL_MONTHLY_MIX_INCOME.value)) {
@@ -731,13 +828,9 @@ const InvestorAnnualMonthlyMixIncome = ({ hasPermission }) => {
       dateKey="date"
       valueKey="revenue"
       graphTitle={
-        <span className="inline-flex h-5 items-center gap-2 text-[#1E3D73]">
-          <img
-            src={bizNestLogo}
-            alt="BIZ Nest"
-            className="block h-5 w-auto object-contain"
-          />
-          <span className="leading-5">
+        <span className="inline-flex items-baseline gap-2 leading-none text-[#1E3D73]">
+          <InvestorHeaderLogo />
+          <span className="inline-flex items-baseline leading-none">
             {`Monthly Income Breakdown Distribution - ${fiscalYearLabel(dayjs())}`}
           </span>
         </span>
@@ -746,7 +839,9 @@ const InvestorAnnualMonthlyMixIncome = ({ hasPermission }) => {
       hideYearNavigation
       investorVariant
       hideHeaderAmounts
-      hideTooltipCurrencySymbol
+      includeWorkation
+      balanceTooltipPercentages
+      tooltipValueFormatter={formatMixIncomeTooltipAmount}
       showFiscalYearInTitle={false}
     />
   );
@@ -836,7 +931,10 @@ const InvestorOccupiedInventoryGraph = ({ hasPermission, className = "" }) => {
       enabled: true,
       formatter: (_value, { dataPointIndex, seriesIndex }) => {
         const item = INVESTOR_INVENTORY_OCCUPANCY_DATA[dataPointIndex] || {};
-        return [item.occupied, item.remaining][seriesIndex] || "";
+        const value = [item.occupied, item.remaining][seriesIndex];
+        return Number.isFinite(value) && item.total > 0
+          ? `${Math.round((value / item.total) * 100)}%`
+          : "";
       },
       style: {
         colors: ["#ffffff"],
@@ -860,6 +958,12 @@ const InvestorOccupiedInventoryGraph = ({ hasPermission, className = "" }) => {
         const prefix = item.isUpcoming ? "Projected " : "";
         const occupiedColor = item.isUpcoming ? "#b4b4b4" : "#9bd8ba";
         const unoccupiedColor = item.isUpcoming ? "#616161" : "#ff7f83";
+        const total = Number(item.total) || 0;
+        const occupied = Math.round(Number(item.occupied) || 0);
+        const unoccupied = Math.round(Number(item.remaining) || 0);
+        const occupiedPercentage =
+          total > 0 ? Math.round((occupied / total) * 100) : 0;
+        const unoccupiedPercentage = total > 0 ? 100 - occupiedPercentage : 0;
         return `
           <div style="min-width:155px;font-family:Poppins-Regular,sans-serif;font-size:12px;line-height:1.4;">
             <div class="apexcharts-tooltip-title" style="margin-bottom:8px;font-size:12px;font-weight:400;">${item.name || ""}</div>
@@ -867,23 +971,23 @@ const InvestorOccupiedInventoryGraph = ({ hasPermission, className = "" }) => {
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;">
                 <span style="width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:${occupiedColor};display:inline-block;"></span>
                 <div style="white-space:nowrap;">
-                  <span>${prefix}Occupied:</span>&nbsp;
-                  <strong style="font-weight:600;">${Number(item.occupied || 0).toLocaleString("en-IN")}</strong>
+                  <span>${occupiedPercentage}% = ${prefix}Occupied =</span>&nbsp;
+                  <strong style="font-weight:600;">${occupied.toLocaleString("en-IN")}</strong>
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <span style="width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:${unoccupiedColor};display:inline-block;"></span>
                 <div style="white-space:nowrap;">
-                  <span>${prefix}Unoccupied:</span>&nbsp;
-                  <strong style="font-weight:600;">${Number(item.remaining || 0).toLocaleString("en-IN")}</strong>
+                  <span>${unoccupiedPercentage}% = ${prefix}Unoccupied =</span>&nbsp;
+                  <strong style="font-weight:600;">${unoccupied.toLocaleString("en-IN")}</strong>
                 </div>
               </div>
               <hr style="margin:7px 0 0;border:0;border-top:1px solid #e5e7eb;" />
               <div style="display:flex;align-items:center;gap:8px;margin-top:7px;">
-                <span style="width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:#1E3D73;display:inline-block;"></span>
+                <span style="width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:${item.isUpcoming ? "#778899" : "#1E3D73"};display:inline-block;"></span>
                 <div style="white-space:nowrap;">
-                  <span>${prefix}Total:</span>&nbsp;
-                  <strong style="font-weight:600;">${Number(item.total || 0).toLocaleString("en-IN")}</strong>
+                  <span>100% = ${prefix}Overall Inventory =</span>&nbsp;
+                  <strong style="font-weight:600;">${total.toLocaleString("en-IN")}</strong>
                 </div>
               </div>
             </div>
@@ -893,7 +997,7 @@ const InvestorOccupiedInventoryGraph = ({ hasPermission, className = "" }) => {
   };
 
   return (
-    <div className={className}>
+    <div className={`flex flex-col gap-4 ${className}`}>
       {/* Live API-based CheckAvailability graph is temporarily disabled for the Investor Dashboard. */}
       <WidgetSection
         border
@@ -901,13 +1005,11 @@ const InvestorOccupiedInventoryGraph = ({ hasPermission, className = "" }) => {
         bodyBorderColor="#9FB2CF"
         normalCase
         title={
-          <span className="inline-flex items-center gap-2 text-[#1E3D73]">
-            <img
-              src={bizNestLogo}
-              alt="BIZ Nest"
-              className="h-[1em] w-auto object-contain"
-            />
-            <span>- INVENTORY VS OCCUPANCY</span>
+          <span className="inline-flex items-baseline gap-2 leading-none text-[#1E3D73]">
+            <InvestorHeaderLogo />
+            <span className="inline-flex items-baseline leading-none">
+              - INVENTORY VS OCCUPANCY
+            </span>
           </span>
         }
         headerRightContent={
@@ -954,6 +1056,42 @@ const getNumericAmount = (value) => {
 };
 const isMeetingFinancePaid = (item) =>
   getNormalizedPaymentStatus(item?.financeStatus) === "verified";
+
+const isFlexyDeskRevenue = (item) => {
+  const clientType = String(
+    item?.clientType ||
+      item?.clients?.clientType ||
+      item?.client?.clientType ||
+      "",
+  )
+    .trim()
+    .toLowerCase();
+
+  if (clientType === "annual client") return false;
+  if (
+    ["flexy desk client", "flexi desk client", "flexible desk client"].includes(
+      clientType,
+    )
+  ) {
+    return true;
+  }
+
+  return (
+    !clientType &&
+    String(
+      item?.billingFrequency ||
+        item?.clients?.billingFrequency ||
+        item?.client?.billingFrequency ||
+        "",
+    )
+      .trim()
+      .toLowerCase() === "monthly"
+  );
+};
+
+const isCompletedDayPassRevenue = (item) =>
+  getNormalizedPaymentStatus(item?.status) === "paid" &&
+  isMeetingFinancePaid(item);
 const isBeforeVirtualOfficeUploadLogicStart = (value) => {
   const date = dayjs(value);
   return date.isValid() && date.isBefore(dayjs("2026-09-01"), "month");
@@ -969,6 +1107,54 @@ const getVirtualOfficeReportingAmount = (item) =>
           item?.revenue ??
           item?.taxableAmount,
       );
+const getInvestorIncomeRecords = (
+  revenue = {},
+  { includeWorkation = false } = {},
+) => [
+  ...asArray(revenue.meetingRevenue).map((item) => {
+    const isDayPass = isDayPassRevenue(item);
+    const isPaymentReceived =
+      getNormalizedPaymentStatus(item.status) === "paid";
+
+    return {
+      vertical: isDayPass ? "Day Pass" : "Meeting",
+      amount: getNumericAmount(item.taxable),
+      date: item.date,
+      normalizedStatus:
+        isMeetingFinancePaid(item) && (!isDayPass || isPaymentReceived)
+          ? "paid"
+          : "unpaid",
+    };
+  }),
+  ...asArray(revenue.alternateRevenues).map((item) => ({
+    vertical: "Alternate",
+    amount: getNumericAmount(item.taxableAmount),
+    date: item.invoiceCreationDate,
+    normalizedStatus: getNormalizedPaymentStatus(item.status),
+  })),
+  ...asArray(revenue.virtualOfficeRevenues).map((item) => ({
+    vertical: "Virtual Office",
+    amount: getVirtualOfficeReportingAmount(item),
+    date: item.rentDate,
+    normalizedStatus: getNormalizedPaymentStatus(
+      item.rentStatus ?? item.status,
+    ),
+  })),
+  ...(includeWorkation
+    ? asArray(revenue.workationRevenues).map((item) => ({
+        vertical: "Workation",
+        amount: getNumericAmount(item.taxableAmount),
+        date: item.date,
+        normalizedStatus: getNormalizedPaymentStatus(item.status),
+      }))
+    : []),
+  ...asArray(revenue.coworkingRevenues).map((item) => ({
+    vertical: isFlexyDeskRevenue(item) ? "Flexy Desk" : "Co-Working",
+    amount: getNumericAmount(item.revenue),
+    date: item.rentDate,
+    normalizedStatus: getNormalizedPaymentStatus(item.rentStatus),
+  })),
+];
 const INVESTOR_INCOME_COLOR = "#3cb37180";
 const INVESTOR_INCOME_GRADIENT_END = "#3cb37145";
 const INVESTOR_EXPENSE_COLOR = "#ff000080";
@@ -1011,6 +1197,7 @@ const fiscalYearMonths = (fiscalYear) => {
 const InvestorAppreciationCenter = () => {
   const { currency, convert } = useCurrency();
   const [valuationAsOf, setValuationAsOf] = useState(() => dayjs());
+  const [valuationTooltip, setValuationTooltip] = useState(null);
   const currentFiscalYear = fiscalYearLabel(valuationAsOf);
 
   useEffect(() => {
@@ -1075,9 +1262,46 @@ const InvestorAppreciationCenter = () => {
   );
   const valuationScaleMaximum = valuationAxisStep * 4;
 
-  const options = {
+  const updateValuationTooltip = (event) => {
+    const container = event.currentTarget;
+    // Read the rendered bar bounds so hover remains accurate after scrolling,
+    // resizing, or currency changes, independently of ApexCharts' listeners.
+    const bar = Array.from(
+      container.querySelectorAll(".apexcharts-bar-area"),
+    ).find((element) => {
+      const bounds = element.getBoundingClientRect();
+      return (
+        event.clientX >= bounds.left &&
+        event.clientX <= bounds.right &&
+        event.clientY >= bounds.top &&
+        event.clientY <= bounds.bottom
+      );
+    });
+    const index = bar ? Number(bar.getAttribute("j")) : -1;
+    if (!valuationMonths[index]) {
+      setValuationTooltip(null);
+      return;
+    }
+
+    const bounds = container.getBoundingClientRect();
+    const tooltipWidth = Math.min(175, bounds.width);
+    const cursorX = event.clientX - bounds.left;
+    setValuationTooltip({
+      index,
+      left: Math.max(
+        0,
+        Math.min(cursorX + 12, bounds.width - tooltipWidth),
+      ),
+      top: Math.max(0, event.clientY - bounds.top - 90),
+    });
+  };
+  const hoveredValuation = valuationMonths[valuationTooltip?.index];
+
+  const options = useMemo(() => ({
     chart: {
       type: "bar",
+      id: "investor-real-estate-owned",
+      animations: { enabled: false },
       toolbar: { show: false },
       fontFamily: "Poppins-Regular",
     },
@@ -1158,33 +1382,30 @@ const InvestorAppreciationCenter = () => {
       },
     },
 
-    tooltip: {
-      custom: ({ dataPointIndex }) => {
-        const valuation = valuationMonths[dataPointIndex];
-        const month = valuation?.month;
-
-        return (
-          `<div style="min-width:160px;background:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 4px 14px rgba(15, 23, 42, 0.18);border:1px solid #e5e7eb;">` +
-          `<div style="background:#eef2f6;color:#1f2937;font-size:12px;padding:8px 12px;border-bottom:1px solid #dbe1e8;white-space:nowrap;">${month || ""}</div>` +
-          `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:12px;color:#111827;"><span style="width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:#0BDA51;"></span><span>Asset:&nbsp;&nbsp;<span style="font-weight:700;">${valuation ? formatGraphAmount(valuation.amount, currency, convert) : "-"}</span></span></div>` +
-          `</div>`
-        );
-      },
-    },
-  };
+    tooltip: { enabled: false },
+  }), [
+    convert,
+    currency,
+    valuationDisplayScale,
+    valuationMonths,
+    valuationScaleLabel,
+    valuationScaleMaximum,
+  ]);
 
   return (
-    <div>
+    <div
+      className="investor-real-estate-chart relative"
+      onPointerMoveCapture={updateValuationTooltip}
+      onPointerDownCapture={updateValuationTooltip}
+      onPointerLeave={() => setValuationTooltip(null)}
+    >
       <YearlyGraph
         title={
-          <span className="inline-flex items-center gap-2 text-[#1E3D73]">
-            <span>REAL ESTATE OWNED BY</span>
-            <img
-              src={bizNestLogo}
-              alt="BIZ Nest"
-              className="h-5 w-auto object-contain"
-            />
-            <span>{`- ${currentFiscalYear}`}</span>
+          <span className="inline-flex items-baseline gap-2 leading-none text-[#1E3D73]">
+            <InvestorHeaderLogo />
+            <span className="inline-flex items-baseline leading-none">
+              {`REAL ESTATE OWNED — ${currentFiscalYear.replace("-", "–")}`}
+            </span>
           </span>
         }
         data={graphData}
@@ -1203,217 +1424,150 @@ const InvestorAppreciationCenter = () => {
         }
         hideYearNavigation
         chartHeight={360}
-        refreshOnDataChange
         sectionBorderColor="#1E3D73"
         sectionBodyBorderColor="#9FB2CF"
       />
+      {hoveredValuation && (
+        <div
+          role="tooltip"
+          className="pointer-events-none absolute z-50 w-[175px] max-w-full overflow-hidden rounded-lg border border-[#e5e7eb] bg-white text-xs text-[#111827] shadow-lg"
+          style={{ left: valuationTooltip.left, top: valuationTooltip.top }}
+        >
+          <div className="border-b border-[#dbe1e8] bg-[#eef2f6] px-3 py-2 text-[#1f2937]">
+            {hoveredValuation.month}
+          </div>
+          <div className="flex items-center gap-2 px-3 py-2.5">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#0BDA51]" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span>Asset:</span>
+              <strong className="pr-1">
+                <InvestorCurrencyAmount
+                  currency={currency}
+                  value={formatGraphAmount(
+                    hoveredValuation.amount,
+                    currency,
+                    convert,
+                  )}
+                />
+              </strong>
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 const InvestorUniqueClientsGraph = () => {
   const axios = useAxiosPrivate();
-  const { data: consolidatedClients = {} } = useQuery({
-    queryKey: ["investor-unique-clients"],
+  const { data: revenueInvoices = {} } = useQuery({
+    queryKey: ["simpleRevenue"],
     queryFn: async () => {
-      const response = await axios.get("/api/sales/consolidated-clients");
+      const response = await axios.get("/api/sales/simple-consolidated-revenue");
       return response.data && typeof response.data === "object"
         ? response.data
         : {};
     },
   });
-  const { data: coWorkingClients = [] } = useQuery({
-    queryKey: ["investor-unique-clients-coworking"],
-    queryFn: async () => {
-      const response = await axios.get("/api/sales/co-working-clients");
-      return Array.isArray(response.data) ? response.data : [];
-    },
-  });
 
   const clientsByMonth = useMemo(() => {
     const grouped = {};
-    const toTitleCase = (value) =>
-      value
-        .toLowerCase()
-        .split("-")
-        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-        .join("-");
-    const serviceMapping = {
-      coworking: "Coworking",
-      virtualOffice: "Virtualoffice",
-      externalMeeting: "External Meetings",
-      openDesk: "Open Desk",
-      workation: "Workations",
-      coliving: "Co-Living",
+    const addInvoice = ({ invoice, typeOfClient, date, client }) => {
+      const invoiceDate = dayjs(date);
+      if (!invoiceDate.isValid()) return;
+
+      const normalizedInvoice = {
+        client: client || "Unknown",
+        typeOfClient,
+        date: invoiceDate.format("YYYY-MM-DD"),
+        invoiceId: invoice?._id || invoice?.id,
+      };
+      const month = invoiceDate.format("MMMM");
+      grouped[month] ||= [];
+      grouped[month].push(normalizedInvoice);
     };
 
-    const unifiedClients = Object.entries(consolidatedClients).flatMap(
-      ([key, clients]) =>
-        asArray(clients).map((client) => ({
-          ...client,
-          clientType: key.replace(/Clients$/, ""),
-        })),
-    );
+    asArray(revenueInvoices.coworkingRevenues).forEach((invoice) => {
+      addInvoice({
+        invoice,
+        typeOfClient: isFlexyDeskRevenue(invoice)
+          ? "Flexy Desk"
+          : "Co-Working",
+        date: invoice.rentDate,
+        client: invoice.clientName || invoice.clientInvoiceName,
+      });
+    });
 
-    unifiedClients.forEach((client) => {
-      let rawServiceName = client.clientType || "Unknown";
-
-      if (rawServiceName === "meeting") {
-        const purpose = String(client.purposeOfVisit || "").trim().toLowerCase();
-        if (purpose === "meeting room booking") {
-          rawServiceName = "externalMeeting";
-        } else if (purpose === "half-day pass" || purpose === "full-day pass") {
-          rawServiceName = "openDesk";
-        }
-      }
-
-      if (rawServiceName === "coworking" && client.service?.serviceName) {
-        const serviceName = client.service.serviceName.toLowerCase();
-        if (serviceName.includes("workation")) {
-          rawServiceName = "workation";
-        } else if (
-          serviceName.includes("living") ||
-          serviceName.includes("coliving")
-        ) {
-          rawServiceName = "coliving";
-        }
-      }
-
-      const typeOfClient =
-        serviceMapping[rawServiceName] || toTitleCase(rawServiceName);
-
-      let date = null;
-      if (rawServiceName === "coworking") {
-        date = client.startDate ? new Date(client.startDate) : null;
-      } else if (rawServiceName === "virtualOffice") {
-        date = client.termStartDate
-          ? new Date(client.termStartDate)
-          : client.rentDate
-            ? new Date(client.rentDate)
-            : null;
-      } else if (
-        rawServiceName === "externalMeeting" ||
-        rawServiceName === "openDesk"
-      ) {
-        date = client.dateOfVisit
-          ? new Date(client.dateOfVisit)
-          : client.scheduledDate
-            ? new Date(client.scheduledDate)
-            : null;
-      } else {
-        date =
-          client.startDate || client.dateOfVisit || client.termStartDate
-            ? new Date(
-                client.startDate || client.dateOfVisit || client.termStartDate,
-              )
-            : null;
-      }
-
-      if (!date || Number.isNaN(date.getTime())) return;
-
-      const transformedClient = {
+    asArray(revenueInvoices.virtualOfficeRevenues).forEach((invoice) => {
+      addInvoice({
+        invoice,
+        typeOfClient: "Virtual Office",
+        date: invoice.rentDate,
         client:
-          client.clientName ||
-          [client.firstName, client.lastName].filter(Boolean).join(" ") ||
-          "Unknown",
-        typeOfClient,
-        date: date.toISOString().split("T")[0],
-      };
-      const month = date.toLocaleString("default", { month: "long" });
-      grouped[month] ||= [];
-      grouped[month].push(transformedClient);
+          invoice.client?.clientName ||
+          invoice.clientName ||
+          invoice.clientInvoiceName,
+      });
+    });
+
+    asArray(revenueInvoices.meetingRevenue).forEach((invoice) => {
+      const isDayPass = invoice?.source === "day-pass";
+      if (isDayPass && !isCompletedDayPassRevenue(invoice)) return;
+
+      addInvoice({
+        invoice,
+        typeOfClient: isDayPass ? "Day Pass" : "Meeting",
+        date: invoice.date,
+        client: invoice.clientName || invoice.client,
+      });
+    });
+
+    asArray(revenueInvoices.alternateRevenues).forEach((invoice) => {
+      addInvoice({
+        invoice,
+        typeOfClient: "Alternate",
+        date: invoice.invoiceCreationDate,
+        client: invoice.clientName || invoice.client || invoice.particulars,
+      });
+    });
+
+    asArray(revenueInvoices.workationRevenues).forEach((invoice) => {
+      addInvoice({
+        invoice,
+        typeOfClient: "Workation",
+        date: invoice.date,
+        client: invoice.clientName || invoice.client || invoice.particulars,
+      });
     });
 
     return Object.entries(grouped).map(([month, clients]) => ({
       month,
       clients,
     }));
-  }, [consolidatedClients]);
-
-  const clientSummaryCards = useMemo(() => {
-    const virtualOfficeClients = asArray(
-      consolidatedClients.virtualOfficeClients,
-    );
-    const meetingClients = asArray(consolidatedClients.meetingClients);
-    const externalVisitors = meetingClients.filter(
-      (client) =>
-        String(client?.visitorFlag || "").trim().toLowerCase() === "client",
-    );
-    const externalMeetings = externalVisitors.filter(
-      (client) =>
-        String(client?.purposeOfVisit || "").trim().toLowerCase() ===
-        "meeting room booking",
-    );
-    const openDesk = externalVisitors.filter((client) => {
-      const purpose = String(client?.purposeOfVisit || "")
-        .trim()
-        .toLowerCase();
-
-      return (
-        purpose === "half-day pass" ||
-        purpose === "full-day pass" ||
-        purpose === "half day pass" ||
-        purpose === "full day pass" ||
-        Boolean(client?.convertedFromInternal)
-      );
-    });
-
-    const buildSummary = (clients) => {
-      const active = clients.filter((client) =>
-        typeof client?.isActive === "boolean"
-          ? client.isActive
-          : Boolean(client?.clientStatus),
-      ).length;
-
-      return {
-        active,
-        inactive: Math.max(0, clients.length - active),
-      };
-    };
-
-    return [
-      {
-        id: "coworking",
-        name: "Co-Working",
-        clients: coWorkingClients,
-      },
-      {
-        id: "virtual-office",
-        name: "Virtual-Office",
-        clients: virtualOfficeClients,
-      },
-      {
-        id: "external-meetings",
-        name: "External Meetings",
-        clients: externalMeetings,
-      },
-      {
-        id: "open-desk",
-        name: "Open Desk",
-        clients: openDesk,
-      },
-    ].map((item) => ({
-      ...item,
-      statusSummary: buildSummary(item.clients),
-    }));
-  }, [coWorkingClients, consolidatedClients]);
+  }, [revenueInvoices]);
 
   const averageMonthlyUniqueClientTitle = ({ count, financialYear }) => {
-    const currentDate = dayjs();
+    const currentDate = dayjs().startOf("month");
     const currentFinancialYear =
       currentDate.month() >= 3 ? currentDate.year() : currentDate.year() - 1;
     const elapsedMonths =
       financialYear === currentFinancialYear
-        ? currentDate.month() >= 3
-          ? currentDate.month() - 3
-          : currentDate.month() + 9
+        ? Array.from({ length: 12 }, (_, monthIndex) =>
+            dayjs()
+              .year(financialYear)
+              .month(3 + monthIndex)
+              .startOf("month"),
+          ).filter(
+            (monthDate) =>
+              !currentDate.isBefore(monthDate.add(2, "month"), "month"),
+          ).length
         : financialYear < currentFinancialYear
           ? 12
           : 1;
 
-    return `AVERAGE MONTHLY UNIQUE CLIENT : ${(
-      count / Math.max(elapsedMonths, 1)
-    ).toFixed(2)}`;
+    return `AVERAGE MONTHLY UNIQUE CLIENT : ${Math.round(
+      count / Math.max(elapsedMonths, 1),
+    ).toLocaleString("en-IN")}`;
   };
 
   return (
@@ -1421,13 +1575,11 @@ const InvestorUniqueClientsGraph = () => {
       data={clientsByMonth}
       hideAccordion
       title={
-        <span className="inline-flex items-center gap-2 text-[#1E3D73]">
-          <img
-            src={bizNestLogo}
-            alt="BIZ Nest"
-            className="h-[1em] w-auto object-contain"
-          />
-          <span>UNIQUE CLIENTS</span>
+        <span className="inline-flex items-baseline gap-2 leading-none text-[#1E3D73]">
+          <InvestorHeaderLogo />
+          <span className="inline-flex items-baseline leading-none">
+            ACTIVE UNIQUE CLIENTS
+          </span>
         </span>
       }
       titleAmount={averageMonthlyUniqueClientTitle}
@@ -1436,6 +1588,7 @@ const InvestorUniqueClientsGraph = () => {
       investorBlueStyle
       investorTitleAmountChip
       hideFinancialYearControls
+      showAllInvestorClientVerticals
     >
       {/*
       <div className="border-b border-borderGray px-4 pb-4">
@@ -1477,12 +1630,16 @@ const InvestorIncomeExpenseGraph = ({
   assetValueOwned,
   projectedFinancials,
   snapshotAssetValueOwned = assetValueOwned,
+  snapshotOnly = false,
+  snapshotFinancialsByYear,
+  snapshotRoute,
   totalInventory,
 }) => {
   const { currency, convert, format } = useCurrency();
   const axios = useAxiosPrivate();
   const navigate = useNavigate();
-  const { hasPermission } = useUserPermissions();
+  const { hasPermission: userHasPermission } = useUserPermissions();
+  const hasPermission = snapshotOnly ? () => true : userHasPermission;
   const currentFiscalYear = fiscalYearLabel(dayjs());
   const [selectedFiscalYear, setSelectedFiscalYear] = useState(currentFiscalYear);
   const [hiddenProjectionLegendItems, setHiddenProjectionLegendItems] = useState([]);
@@ -1618,33 +1775,11 @@ const InvestorIncomeExpenseGraph = ({
     [revenueExpenseData],
   );
   const snapshotIncomeSources = useMemo(
-    () => [
-      ...(snapshotRevenue.meetingRevenue || []).map((item) => ({
-        amount: item.taxable,
-        date: item.date,
-        status: isMeetingFinancePaid(item) ? "paid" : "unpaid",
+    () =>
+      getInvestorIncomeRecords(snapshotRevenue).map((item) => ({
+        ...item,
+        status: item.normalizedStatus,
       })),
-      ...(snapshotRevenue.alternateRevenues || []).map((item) => ({
-        amount: item.taxableAmount,
-        date: item.invoiceCreationDate,
-        status: item.status,
-      })),
-      ...(snapshotRevenue.virtualOfficeRevenues || []).map((item) => ({
-        amount: getVirtualOfficeReportingAmount(item),
-        date: item.rentDate,
-        status: item.rentStatus ?? item.status,
-      })),
-      ...(snapshotRevenue.workationRevenues || []).map((item) => ({
-        amount: item.taxableAmount,
-        date: item.date,
-        status: item.status,
-      })),
-      ...(snapshotRevenue.coworkingRevenues || []).map((item) => ({
-        amount: item.revenue,
-        date: item.rentDate,
-        status: item.rentStatus,
-      })),
-    ],
     [snapshotRevenue],
   );
   const actualFinancialsByYear = useMemo(() => {
@@ -1696,6 +1831,7 @@ const InvestorIncomeExpenseGraph = ({
         return [
           fiscalYear,
           {
+            totalSqFt: fiscalYearSqft,
             income: fiscalYearSqft ? values.income / fiscalYearSqft : 0,
             expense: fiscalYearSqft ? values.expense / fiscalYearSqft : 0,
             profitLoss: fiscalYearSqft ? values.profitLoss / fiscalYearSqft : 0,
@@ -1705,6 +1841,7 @@ const InvestorIncomeExpenseGraph = ({
     );
 
     financialsByYear[currentFiscalYear] = {
+      totalSqFt: totalSqft,
       income: (Number(projectedFinancials?.revenue) || 0) / totalSqft,
       expense: (Number(projectedFinancials?.expense) || 0) / totalSqft,
       profitLoss: (Number(projectedFinancials?.profitLoss) || 0) / totalSqft,
@@ -1745,11 +1882,17 @@ const InvestorIncomeExpenseGraph = ({
     const projectedMonthsByYear = new Map();
     const projectionAveragesByYear = new Map();
     const currentFiscalMonthIndex = fiscalMonthIndex(dayjs());
+    const delayedProjectionMonthIndex = Math.max(
+      currentFiscalMonthIndex - 1,
+      0,
+    );
     const graphSeries = [...years].flatMap((group) => {
       const incomeValues = incomeByYear.get(group) || Array(12).fill(0);
       const expenseValues = expenseByYear.get(group) || Array(12).fill(0);
       const isCurrentYear = group === currentFiscalYear;
-      const completedMonthCount = isCurrentYear ? currentFiscalMonthIndex : 12;
+      const completedMonthCount = isCurrentYear
+        ? delayedProjectionMonthIndex
+        : 12;
       const averageIncome = completedMonthCount
         ? Math.round(
             incomeValues
@@ -1766,7 +1909,7 @@ const InvestorIncomeExpenseGraph = ({
         : 0;
       const projectedFlags = incomeValues.map(
         (_incomeAmount, monthIndex) =>
-          isCurrentYear && monthIndex >= currentFiscalMonthIndex,
+          isCurrentYear && monthIndex >= delayedProjectionMonthIndex,
       );
       projectedMonthsByYear.set(group, projectedFlags);
       projectionAveragesByYear.set(group, {
@@ -1774,10 +1917,22 @@ const InvestorIncomeExpenseGraph = ({
         expense: averageExpense,
       });
       const incomeGraphValues = incomeValues.map((incomeAmount, monthIndex) =>
-        projectedFlags[monthIndex] ? averageIncome : incomeAmount,
+        projectedFlags[monthIndex]
+          ? getInvestorProjectedMonthValue(
+              averageIncome,
+              monthIndex,
+              INVESTOR_PROJECTED_INCOME_UPLIFT_BY_FISCAL_MONTH,
+            )
+          : incomeAmount,
       );
       const expenseGraphValues = expenseValues.map((expenseAmount, monthIndex) =>
-        projectedFlags[monthIndex] ? averageExpense : expenseAmount,
+        projectedFlags[monthIndex]
+          ? getInvestorProjectedMonthValue(
+              averageExpense,
+              monthIndex,
+              INVESTOR_PROJECTED_EXPENSE_UPLIFT_BY_FISCAL_MONTH,
+            )
+          : expenseAmount,
       );
       return [
         { name: "Income", group, data: incomeGraphValues },
@@ -1802,7 +1957,11 @@ const InvestorIncomeExpenseGraph = ({
         (sum, isProjected, monthIndex) =>
           sum +
           (isProjected
-            ? selectedProjectionAverages.income
+            ? getInvestorProjectedMonthValue(
+                selectedProjectionAverages.income,
+                monthIndex,
+                INVESTOR_PROJECTED_INCOME_UPLIFT_BY_FISCAL_MONTH,
+              )
             : income[monthIndex] || 0),
         0,
       ),
@@ -1810,7 +1969,11 @@ const InvestorIncomeExpenseGraph = ({
         (sum, isProjected, monthIndex) =>
           sum +
           (isProjected
-            ? selectedProjectionAverages.expense
+            ? getInvestorProjectedMonthValue(
+                selectedProjectionAverages.expense,
+                monthIndex,
+                INVESTOR_PROJECTED_EXPENSE_UPLIFT_BY_FISCAL_MONTH,
+              )
             : expense[monthIndex] || 0),
         0,
       ),
@@ -1909,7 +2072,7 @@ const InvestorIncomeExpenseGraph = ({
               convert,
               projectionDisplayScale,
               projectionBarFractionDigits,
-              "de-DE",
+              "en-US",
             )
           : "",
       offsetY: -20,
@@ -1967,7 +2130,19 @@ const InvestorIncomeExpenseGraph = ({
     },
     tooltip: {
       y: {
-        formatter: (value) => formatGraphAmount(value, currency, convert),
+        formatter: (value) => {
+          const formattedValue = formatGraphAmount(
+            value,
+            currency,
+            convert,
+          );
+
+          if (currency === "AED") {
+            return `<span style="display:inline-flex;align-items:center;gap:0.3em;direction:ltr;white-space:nowrap;font-size:inherit;line-height:1;vertical-align:middle;">${AED_TOOLTIP_SYMBOL}<span style="display:inline-block;line-height:1;">${formattedValue}</span></span>`;
+          }
+
+          return `${INVESTOR_CURRENCY_SYMBOLS[currency] || currency} ${formattedValue}`;
+        },
       },
     },
   };
@@ -1997,6 +2172,16 @@ const InvestorIncomeExpenseGraph = ({
     </div>
   );
 
+  if (snapshotOnly) {
+    return <InvestorSnapshotSection
+      format={(amount, options) => formatGraphAmount(amount, currency, convert, options)}
+      currency={currency} hasPermission={hasPermission}
+      perSqFtFinancialsByYear={perSqFtFinancialsByYear}
+      currentAssetValueOwned={snapshotAssetValueOwned} currentExitInventory={totalInventory}
+      currentProjectedFinancials={projectedFinancials} actualFinancialsByYear={actualFinancialsByYear}
+      snapshotFinancialsByYear={snapshotFinancialsByYear} snapshotRoute={snapshotRoute}
+    />;
+  }
   return (
    <div className="flex flex-col gap-4">
       <YearlyGraph
@@ -2004,13 +2189,11 @@ const InvestorIncomeExpenseGraph = ({
         options={options}
         chartId="bargraph-investor-income-expense"
         title={
-          <span className="inline-flex items-center gap-2 text-[#1E3D73]">
-            <img
-              src={bizNestLogo}
-              alt="BIZ Nest"
-              className="h-[1em] w-auto object-contain"
-            />
-            <span>{`PROJECTIONS - ${selectedFiscalYear}`}</span>
+          <span className="inline-flex items-baseline gap-2 leading-none text-[#1E3D73]">
+            <InvestorHeaderLogo />
+            <span className="inline-flex items-baseline leading-none">
+              {`PROJECTIONS - ${selectedFiscalYear}`}
+            </span>
           </span>
         }
         chartHeight={360}
@@ -2033,6 +2216,7 @@ const InvestorIncomeExpenseGraph = ({
         format={(amount, options) =>
           formatGraphAmount(amount, currency, convert, options)
         }
+        currency={currency}
         hasPermission={hasPermission}
         perSqFtFinancialsByYear={perSqFtFinancialsByYear}
         currentAssetValueOwned={snapshotAssetValueOwned}
@@ -2046,7 +2230,7 @@ const InvestorIncomeExpenseGraph = ({
   );
 };
 
-const InvestorDashboard = () => {
+const InvestorDashboard = ({ snapshotOnly = false, snapshotRoute, snapshotFinancialsByYear }) => {
   const { currency, convert } = useCurrency();
   const axios = useAxiosPrivate();
   const location = useLocation();
@@ -2085,72 +2269,8 @@ const InvestorDashboard = () => {
       const response = await axios.get("/api/company/fetch-units");
       return Array.isArray(response.data) ? response.data : [];
     },
-    enabled: showDashboardHome,
+    enabled: showDashboardHome || snapshotOnly,
   });
-  const { data: dashboardUniqueClients = {} } = useQuery({
-    queryKey: ["investor-unique-clients"],
-    queryFn: async () => {
-      const response = await axios.get("/api/sales/consolidated-clients");
-      return response.data && typeof response.data === "object"
-        ? response.data
-        : {};
-    },
-    enabled: showDashboardHome,
-  });
-  const averageUniqueClients = useMemo(() => {
-    const currentDate = dayjs();
-    const currentFiscalYear =
-      currentDate.month() >= 3 ? currentDate.year() : currentDate.year() - 1;
-    const elapsedMonths =
-      currentDate.month() >= 3 ? currentDate.month() - 2 : 12;
-
-    const count = Object.entries(dashboardUniqueClients).reduce(
-      (total, [key, clients]) =>
-        total +
-        asArray(clients).filter((client) => {
-          let clientType = key.replace(/Clients$/, "");
-          if (clientType === "meeting") {
-            const purpose = String(client?.purposeOfVisit || "")
-              .trim()
-              .toLowerCase();
-            if (purpose === "meeting room booking") clientType = "externalMeeting";
-            else if (purpose === "half-day pass" || purpose === "full-day pass") {
-              clientType = "openDesk";
-            }
-          }
-          if (clientType === "coworking" && client?.service?.serviceName) {
-            const serviceName = client.service.serviceName.toLowerCase();
-            if (serviceName.includes("workation")) clientType = "workation";
-            else if (serviceName.includes("living")) clientType = "coliving";
-          }
-          if (
-            !["coworking", "virtualOffice", "externalMeeting", "openDesk"].includes(
-              clientType,
-            )
-          ) {
-            return false;
-          }
-
-          const rawDate =
-            clientType === "coworking"
-              ? client.startDate
-              : clientType === "virtualOffice"
-                ? client.termStartDate || client.rentDate
-                : client.dateOfVisit || client.scheduledDate;
-          if (!rawDate || !dayjs(rawDate).isValid()) return false;
-
-          const clientDate = dayjs(rawDate);
-          const clientFiscalYear =
-            clientDate.month() >= 3
-              ? clientDate.year()
-              : clientDate.year() - 1;
-          return clientFiscalYear === currentFiscalYear;
-        }).length,
-      0,
-    );
-
-    return count / elapsedMonths;
-  }, [dashboardUniqueClients]);
   const investorInventoryUnits = useMemo(
     () =>
       inventoryUnits.filter((unit) => {
@@ -2173,7 +2293,7 @@ const InvestorDashboard = () => {
       const response = await axios.get("/api/sales/co-working-clients");
       return Array.isArray(response.data) ? response.data : [];
     },
-    enabled: showDashboardHome,
+    enabled: showDashboardHome || snapshotOnly,
   });
   const totalInventory = useMemo(
     () =>
@@ -2282,7 +2402,7 @@ const InvestorDashboard = () => {
       const response = await axios.get("/api/finance/income-expense");
       return Array.isArray(response.data?.response) ? response.data.response : [];
     },
-     enabled: showDashboardHome,
+     enabled: showDashboardHome || snapshotOnly,
   });
   const { data: investorSimpleRevenue = {} } = useQuery({
     queryKey: ["finance-dashboard-simpleRevenue"],
@@ -2290,8 +2410,50 @@ const InvestorDashboard = () => {
       const response = await axios.get("/api/sales/simple-consolidated-revenue");
       return response.data || {};
     },
-    enabled: showDashboardHome,
+    enabled: showDashboardHome || snapshotOnly,
   });
+  const averageUniqueClients = useMemo(() => {
+    const currentMonth = dayjs().startOf("month");
+    const fiscalStartYear =
+      currentMonth.month() >= 3
+        ? currentMonth.year()
+        : currentMonth.year() - 1;
+    const fiscalStart = dayjs()
+      .year(fiscalStartYear)
+      .month(3)
+      .startOf("month");
+    const delayedProjectionStart = currentMonth.subtract(1, "month");
+    const actualDataEnd = delayedProjectionStart.isBefore(
+      fiscalStart,
+      "month",
+    )
+      ? fiscalStart
+      : delayedProjectionStart;
+    const actualMonthCount = actualDataEnd.diff(fiscalStart, "month");
+    if (actualMonthCount <= 0) return 0;
+
+    const invoiceDates = [
+      ...asArray(investorSimpleRevenue.coworkingRevenues).map(
+        (item) => item.rentDate,
+      ),
+      ...asArray(investorSimpleRevenue.virtualOfficeRevenues).map(
+        (item) => item.rentDate,
+      ),
+      ...asArray(investorSimpleRevenue.meetingRevenue).map(
+        (item) => item.date,
+      ),
+    ];
+    const actualInvoiceCount = invoiceDates.filter((value) => {
+      const invoiceDate = dayjs(value);
+      return (
+        invoiceDate.isValid() &&
+        !invoiceDate.isBefore(fiscalStart, "month") &&
+        invoiceDate.isBefore(actualDataEnd, "month")
+      );
+    }).length;
+
+    return actualInvoiceCount / actualMonthCount;
+  }, [investorSimpleRevenue]);
   const { data: investorBudgetData = [] } = useQuery({
     queryKey: ["budgetData", "finance-dashboard"],
     queryFn: async () => {
@@ -2302,7 +2464,7 @@ const InvestorDashboard = () => {
         ? response.data.allBudgets
         : [];
     },
-    enabled: showDashboardHome,
+    enabled: showDashboardHome || snapshotOnly,
   });
   const totalSqft = useMemo(
     () =>
@@ -2329,33 +2491,12 @@ const InvestorDashboard = () => {
       values[fiscalMonthIndex(date)] += Number(amount) || 0;
     };
 
-    const incomeSources = [
-      ...(investorSimpleRevenue.meetingRevenue || []).map((item) => ({
-        amount: item.taxable,
-        date: item.date,
-        status: isMeetingFinancePaid(item) ? "paid" : "unpaid",
-      })),
-      ...(investorSimpleRevenue.alternateRevenues || []).map((item) => ({
-        amount: item.taxableAmount,
-        date: item.invoiceCreationDate,
-        status: item.status,
-      })),
-      ...(investorSimpleRevenue.virtualOfficeRevenues || []).map((item) => ({
-        amount: getVirtualOfficeReportingAmount(item),
-        date: item.rentDate,
-        status: item.rentStatus ?? item.status,
-      })),
-      ...(investorSimpleRevenue.workationRevenues || []).map((item) => ({
-        amount: item.taxableAmount,
-        date: item.date,
-        status: item.status,
-      })),
-      ...(investorSimpleRevenue.coworkingRevenues || []).map((item) => ({
-        amount: item.revenue,
-        date: item.rentDate,
-        status: item.rentStatus,
-      })),
-    ];
+    const incomeSources = getInvestorIncomeRecords(investorSimpleRevenue).map(
+      (item) => ({
+        ...item,
+        status: item.normalizedStatus,
+      }),
+    );
 
     incomeSources.forEach((item) => {
       if (getNormalizedPaymentStatus(item.status) !== "paid") return;
@@ -2374,7 +2515,7 @@ const InvestorDashboard = () => {
       addAmount(expense, item?.dueDate, item?.actualAmount),
     );
 
-    const completedMonthCount = fiscalMonthIndex(dayjs());
+    const completedMonthCount = Math.max(fiscalMonthIndex(dayjs()) - 1, 0);
     const actualRevenue = income
       .slice(0, completedMonthCount)
       .reduce((sum, amount) => sum + amount, 0);
@@ -2387,10 +2528,29 @@ const InvestorDashboard = () => {
     const averageExpense = completedMonthCount
       ? Math.round(actualExpense / completedMonthCount)
       : 0;
-    const projectedMonthCount = Math.max(0, 12 - completedMonthCount);
     const totals = {
-      revenue: actualRevenue + averageRevenue * projectedMonthCount,
-      expense: actualExpense + averageExpense * projectedMonthCount,
+      revenue: Math.round(
+        Array.from({ length: 12 }, (_, monthIndex) =>
+          monthIndex < completedMonthCount
+            ? income[monthIndex] || 0
+            : getInvestorProjectedMonthValue(
+                averageRevenue,
+                monthIndex,
+                INVESTOR_PROJECTED_INCOME_UPLIFT_BY_FISCAL_MONTH,
+              ),
+        ).reduce((sum, amount) => sum + amount, 0),
+      ),
+      expense: Math.round(
+        Array.from({ length: 12 }, (_, monthIndex) =>
+          monthIndex < completedMonthCount
+            ? expense[monthIndex] || 0
+            : getInvestorProjectedMonthValue(
+                averageExpense,
+                monthIndex,
+                INVESTOR_PROJECTED_EXPENSE_UPLIFT_BY_FISCAL_MONTH,
+              ),
+        ).reduce((sum, amount) => sum + amount, 0),
+      ),
     };
     const profitLoss = totals.revenue - totals.expense;
 
@@ -2412,6 +2572,11 @@ const InvestorDashboard = () => {
     };
   }, [projectedFinancials, totalSqft]);
 
+if (snapshotOnly) {
+    return <InvestorIncomeExpenseGraph snapshotOnly snapshotFinancialsByYear={snapshotFinancialsByYear} snapshotRoute={snapshotRoute}
+      assetValueOwned={assetValueOwned} snapshotAssetValueOwned={assetValueOwned}
+      projectedFinancials={projectedFinancials} totalInventory={INVESTOR_HARDCODED_DESKS} />;
+  }
   return (
     <div className="flex flex-col gap-4 p-3 pt-3">
       {showDashboardHome && (
@@ -2444,8 +2609,8 @@ const InvestorDashboard = () => {
               >
                 Indian Destination Workspace
               </p>
-              <p className="font-pregular text-xs uppercase text-[#3F6291] sm:text-lg md:whitespace-nowrap lg:text-xl min-[1800px]:text-2xl">
-                <span className="relative inline-block after:absolute after:left-0 after:top-1/2 after:h-0.5 after:w-full after:bg-[#E64B4B] after:content-['']">
+              <p className="font-pbold text-xs uppercase text-[#3F6291] sm:text-lg md:whitespace-nowrap lg:text-xl min-[1800px]:text-2xl">
+                <span className="relative inline-block font-pregular after:absolute after:left-0 after:top-1/2 after:h-1 after:w-full after:-translate-y-1/2 after:bg-[#E64B4B] after:content-['']">
                   WORK TO LIVE.
                 </span>
                 <span className="ml-3 text-[#E64B4B]">LIVE TO WORK</span>
@@ -2535,7 +2700,7 @@ const InvestorDashboard = () => {
 export default InvestorDashboard;
 
 
-// const InvestorDashboard = () => {
+// const InvestorDashboard = ({ snapshotOnly = false, snapshotRoute, snapshotFinancialsByYear }) => {
 //   return (
 //     <section className="rounded-lg bg-white p-6 shadow-sm">
 //       <h1 className="text-2xl font-semibold text-gray-800">

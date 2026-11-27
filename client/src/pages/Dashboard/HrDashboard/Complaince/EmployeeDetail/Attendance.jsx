@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
+import AttendanceCorrectionTimeRow from "../../../../../components/AttendanceCorrectionTimeRow";
 import WidgetSection from "../../../../../components/WidgetSection";
 import AgTable from "../../../../../components/AgTable";
 import { toast } from "sonner";
@@ -20,7 +21,6 @@ import dayjs from "dayjs";
 import SecondaryButton from "../../../../../components/SecondaryButton";
 import PrimaryButton from "../../../../../components/PrimaryButton";
 import {
-  CircularProgress,
   FormControl,
   InputLabel,
   MenuItem,
@@ -28,6 +28,7 @@ import {
   Skeleton,
   TextField,
 } from "@mui/material";
+import HrLoadingSkeleton from "../../HrLoadingSkeleton";
 import humanTime from "../../../../../utils/humanTime";
 //import { useMemo } from "react";
 import { useSelector } from "react-redux";
@@ -754,9 +755,7 @@ const Attendance = () => {
               responsiveResize
             />
           ) : (
-            <div className="h-72 flex justify-center items-center">
-              <CircularProgress />
-            </div>
+            <HrLoadingSkeleton variant="chart" />
           )}
           <WidgetSection layout={3} padding>
              <DataCard
@@ -866,34 +865,42 @@ const Attendance = () => {
                 </LocalizationProvider>
               )}
             />
-            <LocalizationProvider dateAdapter={AdapterDayjs}>
-              <Controller
-                name="inTime"
-                control={control}
-                render={({ field }) => (
-                  <TimePicker
-                    {...field}
-                    label={"Select In-Time"}
-                    slotProps={{ textField: { size: "small" } }}
-                    render={(params) => <TextField {...params} fullWidth />}
-                  />
-                )}
-              />
-            </LocalizationProvider>
-            <LocalizationProvider dateAdapter={AdapterDayjs}>
-              <Controller
-                name="outTime"
-                control={control}
-                render={({ field }) => (
-                  <TimePicker
-                    {...field}
-                    label={"Select Out-Time"}
-                    slotProps={{ textField: { size: "small" } }}
-                    render={(params) => <TextField {...params} fullWidth />}
-                  />
-                )}
-              />
-            </LocalizationProvider>
+            <AttendanceCorrectionTimeRow control={control} attendance={attendance} type="inTime">
+              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                <Controller
+                  name="inTime"
+                  control={control}
+                  render={({ field }) => (
+                    <TimePicker
+                      {...field}
+                      timeSteps={{ minutes: 1 }}
+                      minutesStep={1}
+                      label={"Corrected In Time"}
+                      slotProps={{ textField: { size: "small", fullWidth: true } }}
+                      render={(params) => <TextField {...params} fullWidth />}
+                    />
+                  )}
+                />
+              </LocalizationProvider>
+            </AttendanceCorrectionTimeRow>
+            <AttendanceCorrectionTimeRow control={control} attendance={attendance} type="outTime">
+              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                <Controller
+                  name="outTime"
+                  control={control}
+                  render={({ field }) => (
+                    <TimePicker
+                      {...field}
+                      timeSteps={{ minutes: 1 }}
+                      minutesStep={1}
+                      label={"Corrected Out Time"}
+                      slotProps={{ textField: { size: "small", fullWidth: true } }}
+                      render={(params) => <TextField {...params} fullWidth />}
+                    />
+                  )}
+                />
+              </LocalizationProvider>
+            </AttendanceCorrectionTimeRow>
             <Controller
               name="reason"
               rules={{

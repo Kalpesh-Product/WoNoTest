@@ -1,14 +1,15 @@
+import { useFinanceNavigate as useNavigate } from "../financeDashboard1";
 import React, { useEffect, useMemo, useRef } from "react";
 import {
   FormControl,
   InputLabel,
   Select,
   MenuItem,
-  CircularProgress,
+  Skeleton,
 } from "@mui/material";
 import PrimaryButton from "../../../../components/PrimaryButton";
 import { Controller, useForm } from "react-hook-form";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
@@ -104,7 +105,7 @@ const CheckAvailability = ({ landlord }) => {
                   </MenuItem>
                   {locationsLoading ? (
                     <MenuItem disabled>
-                      <CircularProgress size={20} />
+                      <Skeleton variant="text" width={100} />
                     </MenuItem>
                   ) : locationsError ? (
                     <MenuItem disabled>Error fetching units</MenuItem>

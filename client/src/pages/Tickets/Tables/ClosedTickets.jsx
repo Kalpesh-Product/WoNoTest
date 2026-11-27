@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import YearWiseTable from "../../../components/Tables/YearWiseTable";
 import dayjs from "dayjs";
-import { Chip, CircularProgress } from "@mui/material";
+import { Chip } from "@mui/material";
 import useAxiosPrivate from "../../../hooks/useAxiosPrivate";
 import { useQuery } from "@tanstack/react-query";
 import MuiModal from "../../../components/MuiModal";
@@ -40,6 +40,9 @@ const ClosedTickets = ({
       return response.data || [];
     },
     initialData: [],
+    enabled: Boolean(departmentId),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const handleViewTicketDetails = (ticket) => {
@@ -90,6 +93,7 @@ const ClosedTickets = ({
       ? []
       : tickets.map((ticket) => ({
           ...ticket,
+          sourceTicket: ticket,
           id: ticket._id,
           raisedBy: ticket.raisedBy?.firstName || "Unknown",
 
@@ -180,12 +184,8 @@ const ClosedTickets = ({
   return (
     <div className="p-4 border-default border-borderGray rounded-md">
       <div className="w-full">
-        {isLoading ? (
-          <div className="w-full h-full flex justify-center items-center">
-            <CircularProgress color="black" />
-          </div>
-        ) : (
           <YearWiseTable
+            loading={isLoading}
             tableTitle={title}
             data={rows}
             columns={recievedTicketsColumns}
@@ -195,7 +195,6 @@ const ClosedTickets = ({
             showEmptyTable
             search
           />
-        )}
       </div>
 
       {/* Ticket Details Modal */}
@@ -228,7 +227,7 @@ const ClosedTickets = ({
 
           <DetalisFormatted
             title="Raised To Department"
-            detail={viewTicketDetails.raisedToDepartment?.name || "N/A"}
+            detail={viewTicketDetails.raisedToDepartment || "N/A"}
           />
           <DetalisFormatted
             title="Priority"
@@ -241,7 +240,7 @@ const ClosedTickets = ({
           />
           <DetalisFormatted
             title="Accepted At"
-            detail={formatDateTime(viewTicketDetails.createdAt)}
+            detail={formatDateTime(viewTicketDetails.sourceTicket?.acceptedAt)}
           />
 
           {viewTicketDetails?.assignedToDetails?.length ? (
@@ -274,13 +273,25 @@ const ClosedTickets = ({
             detail={viewTicketDetails?.escalatedTo || ""}
           />
           <DetalisFormatted
-            title="Escalated Status"
+            title="Escalation Status"
             detail={viewTicketDetails?.escalatedStatus || ""}
           />
           <DetalisFormatted
             title="Escalated At"
             detail={viewTicketDetails?.escalatedAt || ""}
           />
+          {viewTicketDetails?.sourceTicket?.escalatedTo?.at(-1)?.description && (
+            <DetalisFormatted
+              title="Reason for Escalation"
+              detail={viewTicketDetails.sourceTicket.escalatedTo.at(-1).description}
+            />
+          )}
+          {viewTicketDetails?.sourceTicket?.resolvedDate && (
+            <DetalisFormatted
+              title="Resolved Date"
+              detail={formatDateTime(viewTicketDetails.sourceTicket.resolvedDate)}
+            />
+          )}
           <DetalisFormatted
             title="Closed By"
             detail={viewTicketDetails?.closedBy}
@@ -293,6 +304,27 @@ const ClosedTickets = ({
             title="Closing Remark"
             detail={viewTicketDetails?.closingRemark}
           />
+          {viewTicketDetails?.sourceTicket?.reject?.rejectedBy && (
+            <DetalisFormatted
+              title="Rejected By"
+              detail={[
+                viewTicketDetails.sourceTicket.reject.rejectedBy.firstName,
+                viewTicketDetails.sourceTicket.reject.rejectedBy.lastName,
+              ].filter(Boolean).join(" ")}
+            />
+          )}
+          {viewTicketDetails?.sourceTicket?.reject?.rejectedAt && (
+            <DetalisFormatted
+              title="Rejected At"
+              detail={formatDateTime(viewTicketDetails.sourceTicket.reject.rejectedAt)}
+            />
+          )}
+          {viewTicketDetails?.sourceTicket?.reject?.reason && (
+            <DetalisFormatted
+              title="Reason"
+              detail={viewTicketDetails.sourceTicket.reject.reason}
+            />
+          )}
            {(isItDepartment || isTechDepartment) &&
             Array.isArray(viewTicketDetails?.closingCategories) &&
             viewTicketDetails.closingCategories.length > 0 && (

@@ -3,7 +3,8 @@ import { Controller, useForm } from "react-hook-form";
 import { inrFormat } from "../../../utils/currencyFormat";
 import useAxiosPrivate from "../../../hooks/useAxiosPrivate";
 import { useQuery } from "@tanstack/react-query";
-import { IconButton, MenuItem, Skeleton, TextField } from "@mui/material";
+import { IconButton, MenuItem, TextField } from "@mui/material";
+import SalesDashboardPageSkeleton from "./SalesDashboardPageSkeleton";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { useMutation } from "@tanstack/react-query";
@@ -18,6 +19,20 @@ import UploadFileInput from "../../../components/UploadFileInput";
 import PrimaryButton from "../../../components/PrimaryButton";
 import ThreeDotMenu from "../../../components/ThreeDotMenu";
 import { queryClient } from "../../../main";
+
+const VIRTUAL_OFFICE_MONTHLY_PROJECTION = 500000;
+const VIRTUAL_OFFICE_MONTHLY_CLIENT_PROJECTION = 35;
+
+const BiznestHeaderLogo = () => (
+  <span
+    aria-label="BIZNest"
+    className="inline-flex shrink-0 items-baseline whitespace-nowrap leading-none text-[#2a2525]"
+  >
+    <span>BI</span>
+    <span className="text-[#e33434]">Z</span>
+    <span>&nbsp;N<span className="lowercase">est</span></span>
+  </span>
+);
 
 const getNormalizedPaymentStatus = (status) => {
   if (typeof status === "string") return status.trim().toLowerCase();
@@ -160,6 +175,15 @@ const getFinancialYear = (dateValue) => {
   return `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 };
 
+const getFinancialYearMonths = (fyLabel) => {
+  const startYear = Number(fyLabel?.replace("FY", "").trim().split("-")[0]);
+  if (!Number.isFinite(startYear)) return [];
+
+  return Array.from({ length: 12 }, (_, index) =>
+    dayjs(new Date(startYear, 3, 1)).add(index, "month"),
+  );
+};
+
 const getUserDisplayName = (user) => {
   if (!user) return "";
   if (typeof user === "string") return user;
@@ -173,7 +197,13 @@ const getUserDisplayName = (user) => {
 
 // const VirtualOffice = () => {
   //const VirtualOffice = ({ showChart = true }) => {
-  const VirtualOffice = ({ showChart = true, showInvoiceProjections = false }) => {
+  const VirtualOffice = ({
+    showChart = true,
+    graphOnly = false,
+    dashboardProjectionMode = false,
+    showInvoiceProjections = false,
+    useTaxableAmountForGraph = false,
+  }) => {
   const axios = useAxiosPrivate();
   const [viewRow, setViewRow] = useState(null);
   const [editRow, setEditRow] = useState(null);
@@ -559,7 +589,8 @@ const getUserDisplayName = (user) => {
         const payload = {
           client: values.client,
           location: selectedAddClient?.buildingAddress || selectedAddClient?.city || "",
-          channel: selectedAddClient?.bookingType || "Direct",
+          source: selectedAddClient?.source || "",
+          channel: selectedAddClient?.channel || "",
           taxableAmount: addRevenue,
           revenue: addRevenue,
           receivedAmount: addReceivedAmountValue,
@@ -657,16 +688,14 @@ const getUserDisplayName = (user) => {
       isLoadingVirtualOfficeRevenue
         ? []
         : tableData
-            .filter(
-              (item) =>
-                item.isHistoricalBilling === true ||
-                item.normalizedStatus === "paid",
-            )
+            .filter((item) => item.normalizedStatus === "paid")
             .map((item) => ({
               ...item,
               revenue: getNumericAmount(item.revenue),
               receivedAmount: getNumericAmount(item.receivedAmount),
-              reportingAmount: getReportingAmount(item),
+              reportingAmount: useTaxableAmountForGraph
+                ? getNumericAmount(item.taxableAmount)
+                : getReportingAmount(item),
               graphDate:
                 item.rentDate ||
                 item.invoiceUploadedAt ||
@@ -674,7 +703,7 @@ const getUserDisplayName = (user) => {
                 item.createdAt,
               vertical: "Virtual Office",
             })),
-    [isLoadingVirtualOfficeRevenue, tableData],
+    [isLoadingVirtualOfficeRevenue, tableData, useTaxableAmountForGraph],
   );
 
   const selectedFiscalYearRevenue = useMemo(
@@ -682,6 +711,172 @@ const getUserDisplayName = (user) => {
       graphData.filter((item) => getFinancialYear(item.graphDate) === selectedFY),
     [graphData, selectedFY],
   );
+
+  const dashboardGraphData = useMemo(() => {
+    if (!dashboardProjectionMode) return graphData;
+
+    const fiscalMonths = getFinancialYearMonths(selectedFY);
+    const currentMonth = dayjs().startOf("month");
+    const isActualMonthAvailable = (month) =>
+      !currentMonth.isBefore(
+        month.startOf("month").add(2, "month"),
+        "month",
+      );
+    const actualByMonth = new Map();
+
+    selectedFiscalYearRevenue.forEach((item) => {
+      const date = dayjs(item.graphDate);
+      if (!date.isValid()) return;
+
+      const monthKey = date.format("YYYY-MM");
+      actualByMonth.set(
+        monthKey,
+        (actualByMonth.get(monthKey) || 0) +
+          getNumericAmount(item.reportingAmount),
+      );
+    });
+
+    const latestActualIndex = fiscalMonths.reduce(
+      (latestIndex, month, index) =>
+        isActualMonthAvailable(month) ? index : latestIndex,
+      -1,
+    );
+
+    if (latestActualIndex < 0) return [];
+
+    return fiscalMonths.flatMap((month, index) => {
+      const monthKey = month.format("YYYY-MM");
+      const actualAmount = actualByMonth.get(monthKey) || 0;
+
+      if (index <= latestActualIndex && actualAmount > 0) {
+        return [
+          {
+            graphDate: month.toISOString(),
+            reportingAmount: actualAmount,
+            vertical: "Revenue Booked",
+          },
+        ];
+      }
+
+      if (index > latestActualIndex) {
+        return [
+          {
+            graphDate: month.toISOString(),
+            reportingAmount: VIRTUAL_OFFICE_MONTHLY_PROJECTION,
+            vertical: "Balance KRA Target",
+          },
+        ];
+      }
+
+      return [];
+    });
+  }, [
+    dashboardProjectionMode,
+    graphData,
+    selectedFY,
+    selectedFiscalYearRevenue,
+  ]);
+
+  const dashboardGraphSummary = useMemo(
+    () =>
+      dashboardGraphData.reduce(
+        (summary, item) => {
+          const amount = getNumericAmount(item.reportingAmount);
+          if (item.vertical === "Balance KRA Target") {
+            summary.projected += amount;
+          } else {
+            summary.income += amount;
+          }
+          return summary;
+        },
+        { income: 0, projected: 0 },
+      ),
+    [dashboardGraphData],
+  );
+
+  const dashboardMonthlyClientCounts = useMemo(() => {
+    if (!dashboardProjectionMode) return [];
+
+    const fiscalMonths = getFinancialYearMonths(selectedFY);
+    const currentMonth = dayjs().startOf("month");
+    const isActualMonthAvailable = (month) =>
+      !currentMonth.isBefore(
+        month.startOf("month").add(2, "month"),
+        "month",
+      );
+    const actualCountsByMonth = new Map(
+      fiscalMonths.map((month) => [month.format("YYYY-MM"), 0]),
+    );
+
+    virtualOfficeRevenue.forEach((row) => {
+      const revenueDate = dayjs(
+        row?.rentDate ||
+          row?.invoiceUploadedAt ||
+          row?.invoice?.date ||
+          row?.createdAt,
+      );
+      if (
+        !revenueDate.isValid() ||
+        getFinancialYear(revenueDate.toDate()) !== selectedFY
+      ) {
+        return;
+      }
+
+      const monthKey = revenueDate.format("YYYY-MM");
+      if (!actualCountsByMonth.has(monthKey)) return;
+      actualCountsByMonth.set(
+        monthKey,
+        (actualCountsByMonth.get(monthKey) || 0) + 1,
+      );
+    });
+
+    return fiscalMonths.map((month) =>
+      isActualMonthAvailable(month)
+        ? actualCountsByMonth.get(month.format("YYYY-MM")) || 0
+        : VIRTUAL_OFFICE_MONTHLY_CLIENT_PROJECTION,
+    );
+  }, [dashboardProjectionMode, selectedFY, virtualOfficeRevenue]);
+
+  const dashboardAxisScale = useMemo(() => {
+    const highestValue = Math.max(
+      0,
+      ...dashboardGraphData.map((item) =>
+        getNumericAmount(item.reportingAmount),
+      ),
+    );
+    if (highestValue <= 0) {
+      return { max: 600000, step: 200000, tickAmount: 3 };
+    }
+
+    const rawStep = highestValue / 3;
+    const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+    const normalizedStep = rawStep / magnitude;
+    const niceFactor = [1, 2, 5, 10].find(
+      (factor) => normalizedStep <= factor,
+    );
+    const step = (niceFactor || 10) * magnitude;
+    const max = Math.max(step, Math.ceil(highestValue / step) * step);
+
+    return { max, step, tickAmount: Math.round(max / step) };
+  }, [dashboardGraphData]);
+  const dashboardAmountScale = useMemo(() => {
+    const highestValue = Math.max(
+      0,
+      ...dashboardGraphData.map((item) =>
+        getNumericAmount(item.reportingAmount),
+      ),
+    );
+    if (highestValue >= 10000000) {
+      return { divisor: 10000000, title: "Amount In Crores (INR)" };
+    }
+    if (highestValue >= 100000) {
+      return { divisor: 100000, title: "Amount In Lakhs (INR)" };
+    }
+    if (highestValue >= 1000) {
+      return { divisor: 1000, title: "Amount In Thousands (INR)" };
+    }
+    return { divisor: 1, title: "Amount (INR)" };
+  }, [dashboardGraphData]);
 
   const maxVirtualOfficeAmount = useMemo(
     () =>
@@ -691,6 +886,18 @@ const getUserDisplayName = (user) => {
       ),
     [selectedFiscalYearRevenue],
   );
+  const amountScale = useMemo(() => {
+    if (maxVirtualOfficeAmount >= 10000000) {
+      return { divisor: 10000000, title: "Amount In Crores (INR)" };
+    }
+    if (maxVirtualOfficeAmount >= 100000) {
+      return { divisor: 100000, title: "Amount In Lakhs (INR)" };
+    }
+    if (maxVirtualOfficeAmount >= 1000) {
+      return { divisor: 1000, title: "Amount In Thousands (INR)" };
+    }
+    return { divisor: 1, title: "Amount (INR)" };
+  }, [maxVirtualOfficeAmount]);
 
   const revenueTableColumns = [
     {
@@ -1003,36 +1210,113 @@ const getUserDisplayName = (user) => {
     return revenueTableColumns.filter((column) => !hiddenFields.has(column.field));
   };
 
-  const useLakhsScale = maxVirtualOfficeAmount >= 100000;
+  const options = useMemo(() => {
+    if (!dashboardProjectionMode) {
+      return {
+        dataLabels: {
+          enabled: true,
+          formatter: (val) =>
+            Number(val / amountScale.divisor).toLocaleString("en-IN", {
+              maximumFractionDigits: 2,
+            }),
+          style: {
+            fontSize: "10px",
+            fontWeight: "bold",
+            colors: ["#000"],
+          },
+          offsetY: -22,
+        },
+        yaxis: {
+          min: 0,
+          title: {
+            text: amountScale.title,
+          },
+          labels: {
+            formatter: (val) =>
+              Number(val / amountScale.divisor).toLocaleString("en-IN", {
+                maximumFractionDigits: 2,
+              }),
+          },
+        },
+        tooltip: {
+          enabled: true,
+          custom: ({ series, seriesIndex, dataPointIndex, w }) => {
+            const label =
+              w?.globals?.categoryLabels?.[dataPointIndex] ||
+              w?.config?.xaxis?.categories?.[dataPointIndex] ||
+              "";
+            const seriesName =
+              w?.globals?.seriesNames?.[seriesIndex] || "Virtual Office";
+            const value = series?.[seriesIndex]?.[dataPointIndex] || 0;
+            const color = w?.globals?.colors?.[seriesIndex] || "#11daf5";
 
-  const options = useMemo(
-    () => ({
+            return `
+            <div style="min-width: 160px; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18); border: 1px solid #e5e7eb;">
+              <div style="background: #eef2f6; color: #1f2937; font-size: 12px; padding: 8px 12px; border-bottom: 1px solid #dbe1e8;">
+                ${label}
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 12px; color: #111827;">
+                <span style="width: 12px; height: 12px; border-radius: 999px; background: ${color}; display: inline-block;"></span>
+                <span>${seriesName}:</span>
+                <span style="font-weight: 700;">INR ${inrFormat(value)}</span>
+              </div>
+            </div>
+          `;
+          },
+          y: {
+            formatter: (val) => `INR ${val.toLocaleString()}`,
+          },
+        },
+        plotOptions: {
+          bar: {
+            columnWidth: "40%",
+            borderRadius: 5,
+            dataLabels: {
+              position: "top",
+            },
+          },
+        },
+        colors: ["#11daf5"],
+      };
+    }
+
+    return {
       dataLabels: {
         enabled: true,
-        formatter: function (val) {
-          return `${inrFormat(val)}`;
-        },
+        formatter: (val) =>
+          Number(val / dashboardAmountScale.divisor).toLocaleString("en-IN", {
+            maximumFractionDigits: 2,
+          }),
         style: {
           fontSize: "10px",
           fontWeight: "bold",
-          colors: ["#000"],
+          colors: ["#1E3D73"],
         },
         offsetY: -22,
       },
       yaxis: {
         min: 0,
+        max: dashboardAxisScale.max,
+        tickAmount: dashboardAxisScale.tickAmount,
+        forceNiceScale: false,
         title: {
-          text: useLakhsScale ? "Amount In Lakhs (INR)" : "Amount (INR)",
+          text: dashboardAmountScale.title,
+          style: { color: "#1E3D73" },
         },
         labels: {
+          style: { colors: "#1E3D73" },
           formatter: (val) =>
-            useLakhsScale
-              ? `${Number(val / 100000).toLocaleString("en-IN", {
-                  maximumFractionDigits: 1,
-                })}`
-              : `${Number(val).toLocaleString("en-IN", {
-                  maximumFractionDigits: 0,
-                })}`,
+            Number(val / dashboardAmountScale.divisor).toLocaleString(
+              "en-IN",
+              { maximumFractionDigits: 2 },
+            ),
+        },
+      },
+      xaxis: {
+        labels: {
+          style: {
+            colors: "#1E3D73",
+          },
         },
       },
       tooltip: {
@@ -1047,6 +1331,11 @@ const getUserDisplayName = (user) => {
           const value = series?.[seriesIndex]?.[dataPointIndex] || 0;
           const color = w?.globals?.colors?.[seriesIndex] || "#11daf5";
 
+          const revenueLabel =
+            seriesName === "Balance KRA Target"
+              ? "Projected Revenue"
+              : "Booked Revenue";
+
           return `
           <div style="min-width: 160px; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18); border: 1px solid #e5e7eb;">
             <div style="background: #eef2f6; color: #1f2937; font-size: 12px; padding: 8px 12px; border-bottom: 1px solid #dbe1e8;">
@@ -1054,8 +1343,13 @@ const getUserDisplayName = (user) => {
             </div>
             <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 12px; color: #111827;">
               <span style="width: 12px; height: 12px; border-radius: 999px; background: ${color}; display: inline-block;"></span>
-              <span>${seriesName}:</span>
-              <span style="font-weight: 700;">INR ${inrFormat(value)}</span>
+              <span>${revenueLabel}:</span>
+              <span style="font-weight: 700;">₹ ${inrFormat(value)}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; font-size: 12px; color: #111827;">
+              <span aria-hidden="true">&#128101;</span>
+              <span>Virtual Office Client:</span>
+              <span style="font-weight: 700;">${dashboardMonthlyClientCounts[dataPointIndex] || 0}</span>
             </div>
           </div>
         `;
@@ -1073,29 +1367,82 @@ const getUserDisplayName = (user) => {
           },
         },
       },
-      colors: ["#11daf5"],
-    }),
-    [useLakhsScale],
-  );
+      legend: {
+        labels: {
+          colors: "#1E3D73",
+        },
+      },
+      colors: ["#3cb37180", "#787878"],
+    };
+  }, [
+    amountScale,
+    dashboardAmountScale,
+    dashboardAxisScale,
+    dashboardMonthlyClientCounts,
+    dashboardProjectionMode,
+  ]);
 
-  return (
-    <div className="flex flex-col gap-4">
-      {/* {!isLoadingVirtualOfficeRevenue ? ( */}
-      {showChart && (!isLoadingVirtualOfficeRevenue ? (
+  const revenueChart = !isLoadingVirtualOfficeRevenue ? (
         <FyBarGraph
-          graphTitle="ANNUAL MONTHLY VIRTUAL OFFICE REVENUES"
-          data={graphData}
+          key={
+            dashboardProjectionMode
+              ? "virtual-office-dashboard-revenues"
+              : "virtual-office-revenues-v2"
+          }
+          chartId={
+            dashboardProjectionMode
+              ? "virtual-office-dashboard-revenues"
+              : "virtual-office-revenues-v2"
+          }
+          graphTitle={
+            dashboardProjectionMode
+              ? (
+                  <span className="inline-flex items-baseline gap-2 whitespace-nowrap leading-none text-[#1E3D73]">
+                    <BiznestHeaderLogo />
+                    <span className="inline-flex items-baseline leading-none">
+                      {`VIRTUAL OFFICE REVENUES - ${selectedFY}`}
+                    </span>
+                  </span>
+                )
+              : useTaxableAmountForGraph
+              ? "ANNUAL MONTHLY VIRTUAL OFFICE TAXABLE AMOUNT"
+              : "ANNUAL MONTHLY VIRTUAL OFFICE REVENUES"
+          }
+          data={dashboardProjectionMode ? dashboardGraphData : graphData}
           dateKey="graphDate"
           valueKey="reportingAmount"
           chartOptions={options}
           selectedFY={selectedFY}
           onSelectedFYChange={setSelectedFY}
           disableHoverCrosshair
+          hideYearNavigation={dashboardProjectionMode}
+          borderColor={dashboardProjectionMode ? "#1E3D73" : undefined}
+          bodyBorderColor={dashboardProjectionMode ? "#9FB2CF" : undefined}
+          headerRightContent={
+            dashboardProjectionMode ? (
+              <div className="flex items-center justify-center gap-2 rounded-lg border border-[#aec6fb] bg-[#dbe4ff] px-3 py-2 text-body font-pmedium uppercase text-[#274784]">
+                <span>Projection:</span>
+                <span>
+                  {inrFormat(
+                    dashboardGraphSummary.income +
+                      dashboardGraphSummary.projected,
+                  )}
+                </span>
+              </div>
+            ) : undefined
+          }
         />
       ) : (
-        <Skeleton height={"500px"} width={"100%"} />
-      // )}
-      ))}
+        <SalesDashboardPageSkeleton chartTitle={dashboardProjectionMode ? "VIRTUAL OFFICE REVENUES" : "ANNUAL MONTHLY VIRTUAL OFFICE REVENUES"} />
+      );
+
+  if (graphOnly) {
+    return <div className="flex flex-col gap-4">{revenueChart}</div>;
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {showChart && revenueChart}
 
       {!isLoadingVirtualOfficeRevenue ? (
         <WidgetTable
@@ -1138,7 +1485,7 @@ const getUserDisplayName = (user) => {
           totalTitle="Total"
           summaryChipVariant="ticket"
           preserveCurrentMonthRange={showInvoiceProjections}
-          showCalendarWhenEmpty={showInvoiceProjections}
+          showCalendarWhenEmpty
           headerActions={
             showInvoiceProjections ? (
               <PrimaryButton title="Add Virtual" handleSubmit={openAdd} />
@@ -1154,7 +1501,7 @@ const getUserDisplayName = (user) => {
           }
         />
       ) : (
-        <Skeleton height={"500px"} width={"100%"} />
+        <SalesDashboardPageSkeleton tableTitle={showInvoiceProjections ? "Virtual Office Revenue Client Invoicing" : "Monthly Revenue with Client Details"} columns={showInvoiceProjections ? billingTableColumns : revenueTableColumns} />
       )}
       {addRow && (
         <MuiModal
@@ -1211,23 +1558,12 @@ const getUserDisplayName = (user) => {
 
             {[
               ["clientInvoiceName", "Client Invoice Name", selectedAddClient?.clientName],
-              ["channel", "Channel", selectedAddClient?.bookingType || "Direct"],
+              ["totalTerm", "Total Term", selectedAddClient?.totalTerm || 0],
+              ["source", "Source", selectedAddClient?.source],
+              ["channel", "Channel", selectedAddClient?.channel],
               ["noOfDesks", "No. of Desks", addTotalDesks],
               ["deskRate", "Open Desk Rate", addDeskRate],
-              // ["revenue", "Revenue", addRevenue],
-               ].map(([name, label, value]) => (
-              <TextField
-                key={name}
-                value={value ?? ""}
-                label={label}
-                size="small"
-                fullWidth
-                disabled
-              />
-            ))}
-
-            {[
-              ["totalTerm", "Total Term", selectedAddClient?.totalTerm || 0],
+              ["securityDeposit", "Security Deposit", selectedAddClient?.securityDeposit],
               ["annualIncrement", "Annual Increment (%)", selectedAddClient?.annualIncrement || 0],
             ].map(([name, label, value]) => (
               <TextField
@@ -1240,26 +1576,33 @@ const getUserDisplayName = (user) => {
               />
             ))}
 
-            <TextField
-              value={selectedAddClient?.nextIncrementDate ? dayjs(selectedAddClient.nextIncrementDate).format("DD-MM-YYYY") : ""}
-              label="Next Increment Date"
-              size="small"
-              fullWidth
-              disabled
-            />
-            <TextField
-              value={selectedAddClient?.securityDeposit ?? ""}
-              label="Security Deposit"
-              size="small"
-              fullWidth
-              disabled
-            />
-            <TextField
-              value={selectedAddClient?.pastDueDate ? dayjs(selectedAddClient.pastDueDate).format("DD-MM-YYYY") : ""}
-              label="Past Due Date"
-              size="small"
-              fullWidth
-              disabled
+            {[
+              ["nextIncrementDate", "Next Increment Date", selectedAddClient?.nextIncrementDate],
+              ["pastDueDate", "Past Due Date", selectedAddClient?.pastDueDate],
+            ].map(([name, label, value]) => (
+              <TextField
+                key={name}
+                value={value ? dayjs(value).format("DD-MM-YYYY") : ""}
+                label={label}
+                size="small"
+                fullWidth
+                disabled
+              />
+            ))}
+            <Controller
+              name="invoiceUploadedAt"
+              control={addControl}
+              render={({ field }) => (
+                <DatePicker
+                  {...field}
+                  value={field.value ?? null}
+                  label="Invoice Upload Date"
+                  format="DD-MM-YYYY"
+                  maxDate={dayjs()}
+                  onChange={(dateValue) => field.onChange(dateValue)}
+                  slotProps={{ textField: { size: "small", fullWidth: true } }}
+                />
+              )}
             />
             <Controller
               name="rentDate"
@@ -1272,37 +1615,10 @@ const getUserDisplayName = (user) => {
                   format="DD-MM-YYYY"
                   maxDate={dayjs()}
                   onChange={(dateValue) => field.onChange(dateValue)}
-                  slotProps={{
-                    textField: {
-                      size: "small",
-                      fullWidth: true,
-                    },
-                  }}
+                  slotProps={{ textField: { size: "small", fullWidth: true } }}
                 />
               )}
             />
-            <div className="col-span-2">
-              <Controller
-                name="invoiceUploadedAt"
-                control={addControl}
-                render={({ field }) => (
-                  <DatePicker
-                    {...field}
-                    value={field.value ?? null}
-                    label="Invoice Upload Date"
-                    format="DD-MM-YYYY"
-                    maxDate={dayjs()}
-                    onChange={(dateValue) => field.onChange(dateValue)}
-                    slotProps={{
-                      textField: {
-                        size: "small",
-                        fullWidth: true,
-                      },
-                    }}
-                  />
-                )}
-              />
-            </div>
             <div
               className={`col-span-2 grid grid-cols-1 gap-4 ${
                 addPaymentState.previousTotalAmount > 0

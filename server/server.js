@@ -3,6 +3,7 @@ const cors = require("cors");
 const path = require("path");
 require("dotenv").config();
 const cookieParser = require("cookie-parser");
+const compression = require("compression");
 const { corsConfig } = require("./config/corsConfig");
 const connectDb = require("./config/db");
 const { hashPassword } = require("./config/passwordGen");
@@ -25,9 +26,9 @@ const roleRoutes = require("./routes/roleRoutes");
 const eventRoutes = require("./routes/eventsRoutes");
 const taskRoutes = require("./routes/tasksRoutes");
 const performanceRoutes = require("./routes/performanceRoutes");
+const kraKpaRoutes = require("./routes/kraKpaRoutes");
 const accessRoutes = require("./routes/accessRoutes");
 const attendanceRoutes = require("./routes/attendanceRoutes");
-const amcRoutes = require("./routes/amcRoutes");
 const vendorRoutes = require("./routes/vendorRoutes");
 const techRoutes = require("./routes/techRoutes");
 const budgetRoutes = require("./routes/budgetRoutes");
@@ -68,18 +69,21 @@ const app = express();
 const PORT = process.env.PORT || 5008;
 app.set("trust proxy", true);
 
+// Compress responses (gzip) before they leave the server. JSON shrinks by
+// roughly 70-90%, which directly cuts Vercel "Fast Origin Transfer" usage.
+app.use(compression());
 app.use(credentials);
 app.use(cors(corsConfig));
 app.use(cookieParser());
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use("/api", (req, res, next) => {
-  delete req.headers["if-none-match"];
-  delete req.headers["if-modified-since"];
-  res.setHeader(
-    "Cache-Control",
-    "private, no-store, no-cache, must-revalidate, max-age=0",
-  );
+  // "private, no-cache" lets only the user's own browser keep a copy, but it
+  // must check with the server every time. When nothing changed, Express
+  // answers "304 Not Modified" with an empty body instead of resending the
+  // whole response, so data is never stale but repeat requests are tiny.
+  // The CDN headers below still stop Vercel from caching anything shared.
+  res.setHeader("Cache-Control", "private, no-cache, max-age=0");
   res.setHeader("CDN-Cache-Control", "private, no-store, max-age=0");
   res.setHeader("Vercel-CDN-Cache-Control", "private, no-store, max-age=0");
   res.setHeader("Pragma", "no-cache");
@@ -125,7 +129,6 @@ app.use("/api/items", verifyJwt, auditLogger, itemRoutes);
 app.use("/api/assets", verifyJwt, auditLogger, assetsRoutes);
 app.use("/api/meetings", verifyJwt, auditLogger, meetingsRoutes);
 app.use("/api/tickets", verifyJwt, auditLogger, ticketsRoutes);
-app.use("/api/amc", verifyJwt, auditLogger, amcRoutes);
 app.use("/api/leaves", verifyJwt, auditLogger, leaveRoutes);
 app.use(
   "/api/employee-agreements",
@@ -145,6 +148,7 @@ app.use("/api/payroll", verifyJwt, auditLogger, payrollRoutes);
 app.use("/api/payslip", verifyJwt, auditLogger, payslipRoutes);
 app.use("/api/tasks", verifyJwt, auditLogger, taskRoutes);
 app.use("/api/performance", verifyJwt, auditLogger, performanceRoutes);
+app.use("/api/kra-kpa", verifyJwt, auditLogger, kraKpaRoutes);
 app.use("/api/attendance", verifyJwt, auditLogger, attendanceRoutes);
 app.use("/api/sales", verifyJwt, auditLogger, salesRoutes);
 app.use("/api/visitors", verifyJwt, auditLogger, visitorRoutes);

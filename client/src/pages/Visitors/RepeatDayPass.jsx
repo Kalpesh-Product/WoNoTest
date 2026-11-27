@@ -86,6 +86,7 @@ const RepeatDayPass = () => {
       queryClient.invalidateQueries({ queryKey: ["mix-bag-repeat-day-pass"] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["visitors"] });
+      queryClient.invalidateQueries({ queryKey: ["day-pass-booking-counts"] });
       setOpenModal(false);
       setSelectedVisitor(null);
       reset();
@@ -167,9 +168,10 @@ const RepeatDayPass = () => {
       <PageFrame>
         <AgTable
           search
-          tableTitle="Repeat Day Pass"
+          tableTitle="Repeat Bookings"
           data={repeatDayPassRows}
           columns={columns}
+          loading={isPending}
         />
       </PageFrame>
 
@@ -286,9 +288,6 @@ const RepeatDayPass = () => {
         </form>
       </MuiModal>
 
-      {isPending && (
-        <p className="px-2 text-sm text-gray-500">Loading data...</p>
-      )}
     </div>
   );
 };

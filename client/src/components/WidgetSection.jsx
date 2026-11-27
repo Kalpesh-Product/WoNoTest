@@ -1,4 +1,5 @@
 import React from "react";
+import { TableHeaderBorderContext } from "./TableHeaderBorderContext";
 import PrimaryButton from "./PrimaryButton";
 import { Chip } from "@mui/material";
 import { FaArrowTrendUp } from "react-icons/fa6";
@@ -8,6 +9,8 @@ const WidgetSection = ({
   layout = 1,
   children,
   title,
+  titleClassName = "",
+  titleStyle,
   titleData,
   height,
   titleDataColor,
@@ -31,12 +34,19 @@ const WidgetSection = ({
   greenChipClassName,
   additionalSummaryChips = [],
   headerRightContent,
+  headerContentClassName = "",
   headerCenterContent,
   headerCenterContentInline = false,
   gridGap = "gap-4",
   borderColor,
   bodyBorderColor,
+  autoHeight = false,
+  fillHeight = false,
+  flushBody = false,
 }) => {
+  const inheritedTitleBorder = React.useContext(TableHeaderBorderContext);
+  // Custom-colour headers use the body's top border as their divider.
+  const hasBorderedTitle = title ? !borderColor || Boolean(border) : inheritedTitleBorder;
   const visibleChildren = React.Children.toArray(children).filter(Boolean);
   // Tailwind grid classes for different layouts
   const gridClasses = {
@@ -71,7 +81,7 @@ const WidgetSection = ({
 
 
   return (
-    <div className={`py-0 motion-preset-slide-up-sm ${height ? height : ""}`}>
+    <div className={`py-0 motion-preset-slide-up-sm ${fillHeight ? "flex h-full min-h-0 flex-col" : ""} ${height ? height : ""}`}>
       {title && (
         <div
           style={
@@ -92,16 +102,17 @@ const WidgetSection = ({
             normalCase ? "" : "uppercase"
           }`}>
           <div
-            className={`flex flex-col md:flex-col lg:flex-row w-full gap-4 items-center justify-between ${
+            className={`flex min-w-0 max-w-full flex-col md:flex-col lg:flex-row w-full gap-4 items-center justify-between ${headerContentClassName} ${
               headerCenterContentInline ? "lg:flex-wrap" : ""
             }`}>
-            <div className="flex flex-col lg:flex-row justify-start lg:justify-start items-center gap-2">
+            <div className="flex min-w-0 max-w-full flex-col lg:flex-row justify-start lg:justify-start items-center gap-2">
               <span
+                style={titleStyle}
                 className={`${
                   titleFont
                     ? "text-mobileTitle lg:text-subtitle text-primary text-center w-full"
                     : "text-mobileTitle lg:text-widgetTitle text-primary font-pmedium text-center"
-                }`}>
+                } ${titleClassName}`}>
                 {title}
               </span>
 
@@ -135,9 +146,9 @@ const WidgetSection = ({
                 {headerCenterContent}
               </div>
             )}
-            <div className="flex flex-col items-end gap-2">
+            <div className="flex min-w-0 max-w-full flex-col items-end gap-2">
               {headerRightContent ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
                   {headerRightContent}
                 </div>
               ) : (
@@ -234,17 +245,19 @@ const WidgetSection = ({
               }
             : {}
         }
-        className="h-full rounded-b-xl">
+        className={`${fillHeight ? "min-h-0 flex-1" : autoHeight ? "" : "h-full"} ${flushBody ? "overflow-hidden" : ""} rounded-b-xl`}>
         <div
-          style={{ padding: padding ? "0" : "1rem" }}
+          style={{ padding: padding || flushBody ? "0" : "1rem" }}
           // className={`w-full grid gap-4 ${gridClasses[layout]} h-full py-4`}>
           // {React.Children.map(children, (child) => (
           //   <div>{child}</div>
          
-           className={`w-full grid ${gridGap} ${gridClasses[effectiveLayout]} h-full py-4`}>
-          {visibleChildren.map((child, index) => (
-            <div key={index}>{child}</div>
-          ))}
+           className={`w-full grid ${gridGap} ${gridClasses[effectiveLayout]} ${fillHeight || !autoHeight ? "h-full" : ""} ${flushBody ? "py-0" : "py-4"}`}>
+          <TableHeaderBorderContext.Provider value={hasBorderedTitle}>
+            {visibleChildren.map((child, index) => (
+              <div key={index}>{child}</div>
+            ))}
+          </TableHeaderBorderContext.Provider>
         </div>
       </div>
     </div>

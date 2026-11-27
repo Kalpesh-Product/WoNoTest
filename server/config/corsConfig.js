@@ -2,11 +2,12 @@
 require("dotenv").config();
 
 const allowedOrigins = [
-  "http://localhost:3008",
+   "http://localhost:3008",
   "http://localhost:3001",
   "http://localhost:4173",
-  "https://wonotestfe.vercel.app",
+  "https://wonofe.vercel.app",
   "https://wonomasterfe.vercel.app",
+  "https://biznest-app.wono.co/"
 ];
 
 // regex rules for subdomains

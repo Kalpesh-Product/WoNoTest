@@ -14,11 +14,107 @@ const {
 } = require("../../config/s3Config");
 const Department = require("../../models/Departments");
 const UserData = require("../../models/hr/UserData");
+const Vendor = require("../../models/hr/Vendor");
 const emitter = require("../../utils/eventEmitter");
 const { parseAmount } = require("../../utils/parseAmount");
 const { fetchBudgetVoucherService } = require("../../services/reports/finance");
 
 const TECH_DEPARTMENT_ID = "6798ba9de469e809084e2494";
+const normalizeAccessName = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+const FINANCE_MANAGED_DEPARTMENT_PREFIXES = [
+  "finance",
+  "legal",
+  "cafe",
+  "cafeteria",
+  "admin",
+  "administration",
+];
+const FINANCE_TEAM_BUDGET_PREFIXES = ["finance", "legal", "cafe", "cafeteria"];
+
+const isFinanceManager = (roles = []) =>
+  roles.some((role) => {
+    const roleTitle = normalizeAccessName(role?.roleTitle || role);
+    return (
+      roleTitle.includes("finance") &&
+      (roleTitle.includes("manager") || roleTitle.includes("admin"))
+    );
+  });
+
+const isFinanceDepartment = (department) =>
+  normalizeAccessName(department?.name).startsWith("finance");
+
+const isFinanceDepartmentUser = (user) =>
+  (user?.departments || []).some(isFinanceDepartment);
+
+const isFinanceTeamBudgetDepartment = (department) =>
+  FINANCE_TEAM_BUDGET_PREFIXES.some((prefix) =>
+    normalizeAccessName(department?.name).startsWith(prefix),
+  );
+
+const isFinanceManagerUser = (user) => {
+  const roles = user?.role || [];
+  const hasManagerRole = roles.some((role) => {
+    const roleTitle = normalizeAccessName(role?.roleTitle || role);
+    return (
+      (roleTitle.includes("manager") || roleTitle.includes("admin")) &&
+      !roleTitle.includes("employee")
+    );
+  });
+
+  return (
+    isFinanceManager(roles) ||
+    (hasManagerRole && (user?.departments || []).some(isFinanceDepartment))
+  );
+};
+
+const isGlobalBudgetAdmin = (roles = []) =>
+  roles.some((role) =>
+    ["masteradmin", "superadmin"].includes(
+      normalizeAccessName(role?.roleTitle || role),
+    ),
+  );
+
+const isFinanceManagedDepartment = (department) =>
+  FINANCE_MANAGED_DEPARTMENT_PREFIXES.some((prefix) =>
+    normalizeAccessName(department?.name).startsWith(prefix),
+  );
+
+const getBudgetApprovalAccess = (budget, user) => {
+  const amount = budget.particulars?.length
+    ? budget.particulars.reduce((sum, item) => sum + Number(item.particularAmount || 0), 0)
+    : Number(budget.projectedAmount);
+  const level = amount <= 10000 ? "Level 3" : amount <= 1500000 ? "Level 2" : "Level 1";
+  const departments = user?.departments || [];
+  const roles = (user?.role || []).map((role) => String(role.roleTitle || role).trim().toLowerCase());
+  const inDepartment = (name) => departments.some((department) => String(department.name || "").trim().toLowerCase() === name);
+  const name = String(user?.firstName || "").trim().toLowerCase();
+  const finance = departments.some((department) => String(department._id || department) === "6798bab0e469e809084e249a") || inDepartment("finance department") || inDepartment("finance");
+  const topManagement = inDepartment("top management");
+  const kashif = name === "kashif" && topManagement && roles.includes("super admin");
+  const abrar = name === "abrar" && topManagement && roles.some((role) => ["master admin", "super admin"].includes(role));
+  // Tech Department can manage every approval level; other approvers are level-specific.
+  const tech = departments.some((department) => String(department._id || department) === TECH_DEPARTMENT_ID) || inDepartment("tech department");
+  return {
+    approvalLevel: level,
+    approvalDepartment: level === "Level 3" ? "Finance" : "Top Management",
+    requiredApprover: level === "Level 3" ? "Narshiva Naik" : level === "Level 2" ? "Kashif Saikh" : "Abrar Shaikh",
+    canApproveBudget:
+      Number.isFinite(amount) &&
+      amount >= 0 &&
+      (tech ||
+        (level === "Level 3"
+          ? finance
+          : level === "Level 2"
+            ? kashif
+            : abrar)),
+  };
+};
+const fetchBudgetApprover = (userId) => User.findById(userId).select("firstName role departments").populate([{ path: "role", select: "roleTitle" }, { path: "departments", select: "name" }]).lean();
 const PERMANENT_DELETE_DEPARTMENTS = new Set([
   "top management",
   "tech department",
@@ -100,6 +196,7 @@ const requestBudget = async (req, res, next) => {
     const {
       projectedAmount,
       expanseName,
+      requestedBy,
       dueDate,
       expanseType,
       paymentType,
@@ -111,6 +208,7 @@ const requestBudget = async (req, res, next) => {
       srNo,
       particulars,
       gstIn,
+      vendor,
     } = req.body;
     const { departmentId } = req.params;
     const invoiceFile = req.files?.invoice?.[0];
@@ -236,11 +334,40 @@ const requestBudget = async (req, res, next) => {
       );
     }
 
+    if (vendor) {
+      if (!mongoose.Types.ObjectId.isValid(vendor)) {
+        throw new CustomError(
+          "Invalid vendor",
+          logPath,
+          logAction,
+          logSourceKey,
+        );
+      }
+      const vendorExists = await Vendor.exists({
+        _id: vendor,
+        company,
+        departmentId,
+        status: "Active",
+      });
+      if (!vendorExists) {
+        throw new CustomError(
+          "Select an active vendor from this department",
+          logPath,
+          logAction,
+          logSourceKey,
+        );
+      }
+    }
+
     const budgetData = {
       expanseName,
+      requestedBy: mongoose.Types.ObjectId.isValid(requestedBy)
+        ? requestedBy
+        : user,
       projectedAmount: projectedAmount || 0,
       actualAmount: 0,
       department: departmentId,
+      vendor: vendor || null,
       company: company,
       dueDate: parsedDueDate,
       reimbursementDate: parsedReimbursementDate,
@@ -412,10 +539,8 @@ const updateBudget = async (req, res, next) => {
   try {
     const { budgetId } = req.params;
     const updateFields = req.body;
-    const { departments, roles } = req;
-
     // const allowedFields = ["gstIn", "expanseType", "actualAmount"]; // Add more fields here later
- const allowedFields = [
+    const allowedFields = [
       "gstIn",
       "expanseName",
       "expanseType",
@@ -423,6 +548,7 @@ const updateBudget = async (req, res, next) => {
       "unit",
       "dueDate",
       "actualAmount",
+      "vendor",
     ];
     // Filter only allowed fields from incoming data
     const filteredFields = Object.keys(updateFields).reduce((acc, key) => {
@@ -434,8 +560,8 @@ const updateBudget = async (req, res, next) => {
 
     if (Object.keys(filteredFields).length === 0) {
       return res.status(400).json({
-       message:
-          "Allowed fields include only: gstIn, expanseName, expanseType, paymentType, unit, dueDate, actualAmount",
+        message:
+          "Allowed fields include only: gstIn, expanseName, expanseType, paymentType, unit, dueDate, actualAmount, vendor",
         // message: "Allowed fields include only: gstIn, expanseType,actualAmount",
       });
     }
@@ -444,21 +570,51 @@ const updateBudget = async (req, res, next) => {
       return res.status(400).json({ message: "Invalid budget ID provided" });
     }
 
-    const foundBudget = await Budget.findById(budgetId);
+    const [foundBudget, requestingUser] = await Promise.all([
+      Budget.findOne({ _id: budgetId, company }).populate(
+        "department",
+        "name",
+      ),
+      User.findById(user)
+        .select("departments role")
+        .populate("departments", "name")
+        .populate("role", "roleTitle")
+        .lean(),
+    ]);
     if (!foundBudget) {
       return res.status(400).json({ message: "Budget not found" });
     }
 
-    const departmentIds = (departments || []).map((department) =>
+    const userRoles = requestingUser?.role || req.roles || [];
+    const departmentIds = (
+      requestingUser?.departments ||
+      req.departments ||
+      []
+    ).map((department) =>
       typeof department === "string"
         ? department
         : department?._id?.toString?.() || department?.toString?.(),
     );
+    const budgetDepartmentId = String(
+      foundBudget.department?._id || foundBudget.department,
+    );
+    const hasFinanceManagerAccess =
+      isFinanceManagerUser(
+        requestingUser || {
+          role: userRoles,
+          departments: req.departments || [],
+        },
+      ) &&
+      isFinanceManagedDepartment(foundBudget.department);
+    const hasFinanceTeamAccess =
+      isFinanceDepartmentUser(requestingUser) &&
+      isFinanceTeamBudgetDepartment(foundBudget.department);
 
     if (
-      !departmentIds.includes(foundBudget.department.toString()) &&
-      !roles.includes("Master Admin") &&
-      !roles.includes("Super Admin")
+      !departmentIds.includes(budgetDepartmentId) &&
+      !isGlobalBudgetAdmin(userRoles) &&
+      !hasFinanceManagerAccess &&
+      !hasFinanceTeamAccess
     ) {
       return res
         .status(403)
@@ -473,6 +629,28 @@ const updateBudget = async (req, res, next) => {
       return res.status(400).json({
         message: `Missing required fields: ${missingFields.join(", ")}`,
       });
+    }
+
+    if (Object.hasOwn(filteredFields, "vendor")) {
+      const vendorId = String(filteredFields.vendor ?? "").trim();
+      if (!vendorId) {
+        filteredFields.vendor = null;
+      } else if (!mongoose.Types.ObjectId.isValid(vendorId)) {
+        return res.status(400).json({ message: "Invalid vendor" });
+      } else {
+        const vendorExists = await Vendor.exists({
+          _id: vendorId,
+          company,
+          departmentId: budgetDepartmentId,
+          status: "Active",
+        });
+        if (!vendorExists) {
+          return res.status(400).json({
+            message: "Select an active vendor from this department",
+          });
+        }
+        filteredFields.vendor = vendorId;
+      }
     }
 
     const originalData = foundBudget.toObject();
@@ -517,6 +695,95 @@ const updateBudget = async (req, res, next) => {
 
     return res.status(200).json({
       message: "Budget updated successfully",
+      updatedBudget,
+    });
+  } catch (error) {
+    next(
+      error instanceof CustomError
+        ? error
+        : new CustomError(error.message, logPath, logAction, logSourceKey, 500),
+    );
+  }
+};
+
+const updateFinanceAmount = async (req, res, next) => {
+  const logPath = "/budget/BudgetLog";
+  const logAction = "Update Finance Amount";
+  const logSourceKey = "budget";
+  const { user, ip, company } = req;
+
+  try {
+    const { budgetId } = req.params;
+    const { financeAmount } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(budgetId)) {
+      return res.status(400).json({ message: "Invalid budget ID provided" });
+    }
+
+    if (
+      financeAmount === undefined ||
+      financeAmount === null ||
+      String(financeAmount).trim() === ""
+    ) {
+      return res.status(400).json({ message: "Finance amount is required" });
+    }
+
+    const amount = Number(financeAmount);
+
+    if (Number.isNaN(amount) || amount < 0) {
+      return res
+        .status(400)
+        .json({ message: "Finance amount must be a valid positive number" });
+    }
+
+    if (amount === 0) {
+      return res.status(400).json({ message: "Paid amount must be greater than zero" });
+    }
+
+    const foundBudget = await Budget.findOne({ _id: budgetId, company });
+
+    if (!foundBudget) {
+      return res.status(404).json({ message: "Budget not found" });
+    }
+
+    const previousFinanceAmount = foundBudget.financeAmount ?? 0;
+    const actualAmount = Number(foundBudget.actualAmount || 0);
+    if (amount > Math.max(actualAmount - previousFinanceAmount, 0)) {
+      return res.status(400).json({
+        message: "Paid amount cannot exceed the remaining amount",
+      });
+    }
+    const totalPaidAmount = previousFinanceAmount + amount;
+    foundBudget.financeAmountHistory.push({
+      previousAmount: previousFinanceAmount,
+      amount: totalPaidAmount,
+      changedAt: new Date(),
+      changedBy: user,
+    });
+    foundBudget.financeAmount = totalPaidAmount;
+    foundBudget.financeAmountDate = new Date();
+    foundBudget.isPaid = totalPaidAmount >= actualAmount ? "Paid" : "Unpaid";
+
+    const updatedBudget = await foundBudget.save({ validateModifiedOnly: true });
+
+    await createLog({
+      path: logPath,
+      action: logAction,
+      remarks: `Finance amount updated for budget: ${budgetId}`,
+      status: "Success",
+      user,
+      ip,
+      company,
+      sourceKey: logSourceKey,
+      sourceId: updatedBudget._id,
+      changes: {
+        before: { financeAmount: previousFinanceAmount },
+        after: { financeAmount: updatedBudget.financeAmount },
+      },
+    });
+
+    return res.status(200).json({
+      message: "Finance amount updated successfully",
       updatedBudget,
     });
   } catch (error) {
@@ -581,16 +848,43 @@ const updateBudget = async (req, res, next) => {
 
 const fetchBudget = async (req, res, next) => {
   try {
-    const { departmentId, view, includeDeleted } = req.query;
+    const { departmentId, view, includeDeleted, invoiceUploaded } = req.query;
     const { company } = req;
     const user = await User.findById(req.user)
       .populate("departments", "name")
+      .populate("role", "roleTitle")
       .lean()
       .exec();
     const canViewDeleted =
       includeDeleted === "true" &&
       belongsToPermanentDeleteDepartment(user?.departments);
 
+
+    let scopedDepartmentIds = departmentId ? [departmentId] : [];
+    if (departmentId && (isFinanceManagerUser(user) || isFinanceDepartmentUser(user))) {
+      const requestedDepartment = await Department.findById(departmentId)
+        .select("name")
+        .lean();
+
+      if (
+        isFinanceDepartment(requestedDepartment)
+      ) {
+        const managedDepartments = await Department.find()
+          .select("name")
+          .lean();
+        scopedDepartmentIds = managedDepartments
+          .filter(
+            isFinanceManagerUser(user)
+              ? isFinanceManagedDepartment
+              : isFinanceTeamBudgetDepartment,
+          )
+          .map((managedDepartment) => managedDepartment._id);
+      }
+    }
+
+    const departmentFilter = scopedDepartmentIds.length
+      ? { $in: scopedDepartmentIds }
+      : undefined;
 
     const currentMonthStart = new Date();
     currentMonthStart.setUTCHours(0, 0, 0, 0);
@@ -601,7 +895,7 @@ const fetchBudget = async (req, res, next) => {
     await Budget.updateMany(
       {
         company,
-        ...(departmentId ? { department: departmentId } : {}),
+        ...(departmentFilter ? { department: departmentFilter } : {}),
         isExtraBudget: false,
         status: "Approved",
         "finance.approvedAt": null,
@@ -614,14 +908,32 @@ const fetchBudget = async (req, res, next) => {
     );
 
 
+    // Legacy rows stored requestedBy as an empty string before it became a
+    // UserData reference; clear them so ObjectId casting keeps working.
+    await Budget.updateMany(
+      { company, requestedBy: { $type: "string" } },
+      { $set: { requestedBy: null } },
+    );
+
     const result = await fetchBudgetVoucherService({
       company: company,
       departmentId,
+      departmentIds: scopedDepartmentIds,
       dashboardView: view === "dashboard",
       profitLossView: view === "profit-loss",
       includeDeleted: canViewDeleted,
+      invoiceUploadedOnly: invoiceUploaded === "true",
     });
 
+    const approver = await fetchBudgetApprover(req.user);
+    const approverIds = (result.allBudgets || []).flatMap((budget) => [budget.finance?.approvedBy, budget.rejectedBy]).filter(Boolean);
+    const recordedApprovers = await User.find({ _id: { $in: approverIds }, company }).select("firstName lastName").lean();
+    const approverNames = new Map(recordedApprovers.map((person) => [String(person._id), [person.firstName, person.lastName].filter(Boolean).join(" ")]));
+    result.allBudgets = (result.allBudgets || []).map((budget) => {
+      const access = getBudgetApprovalAccess(budget, approver);
+      const recordedName = approverNames.get(String(budget.finance?.approvedBy));
+      return { ...budget, ...access, approverName: recordedName || (access.approvalLevel === "Level 3" ? "--" : access.requiredApprover), rejectedByName: approverNames.get(String(budget.rejectedBy)) || "" };
+    });
     return res.status(200).json(result);
   } catch (error) {
     if (error.statusCode) {
@@ -745,6 +1057,7 @@ const restoreBudget = async (req, res, next) => {
 const fetchPendingApprovals = async (req, res, next) => {
   try {
     const { company } = req;
+    const approver = await fetchBudgetApprover(req.user);
 
     const budgets = await Budget.find({
       company,
@@ -753,7 +1066,12 @@ const fetchPendingApprovals = async (req, res, next) => {
     })
       .populate([
         { path: "department", select: "name" },
+        { path: "vendor", select: "name companyName" },
         { path: "unit", populate: { path: "building", model: "Building" } },
+        {
+          path: "requestedBy",
+          select: "firstName lastName employeeName name email",
+        },
       ])
       .lean()
       .exec();
@@ -767,11 +1085,13 @@ const fetchPendingApprovals = async (req, res, next) => {
         );
         return {
           ...budget,
+          ...getBudgetApprovalAccess(budget, approver),
           projectedAmount: particularsTotalAmount,
         };
       }
       return {
         ...budget,
+        ...getBudgetApprovalAccess(budget, approver),
       };
     });
 
@@ -788,7 +1108,12 @@ const fetchApprovedbudgets = async (req, res, next) => {
     const budgets = await Budget.find({ company, status: "Approved" })
       .populate([
         { path: "department", select: "name" },
+        { path: "vendor", select: "name companyName" },
         { path: "unit", populate: { path: "building", model: "Building" } },
+        {
+          path: "requestedBy",
+          select: "firstName lastName employeeName name email",
+        },
       ])
       .lean()
       .exec();
@@ -974,8 +1299,14 @@ const approveFinanceBudget = async (req, res, next) => {
     }
 
     if (budget.expanseType !== "Reimbursement") {
+      if (String(budget.company) !== String(company) || budget.isDeleted) return res.status(404).json({ message: "Budget not found" });
+      const approver = await fetchBudgetApprover(user);
+      const access = getBudgetApprovalAccess(budget, approver);
+      if (!access.canApproveBudget) return res.status(403).json({ message: `${access.approvalLevel} approval required from ${access.requiredApprover}` });
+      if (budget.status !== "Pending") return res.status(409).json({ message: "Only pending budgets can be approved" });
       budget.status = "Approved";
         budget.finance.approvedAt = new Date();
+      budget.finance.approvedBy = user;
       await budget.save({ validateModifiedOnly: true });
       return res.status(200).json({ message: "Approved" });
     }
@@ -1121,9 +1452,16 @@ const rejectBudget = async (req, res, next) => {
     const { budgetId } = req.params;
     const { user, ip, company } = req;
 
+    const requestedBudget = await Budget.findOne({ _id: budgetId, company, isDeleted: { $ne: true } });
+    if (!requestedBudget) return res.status(404).json({ message: "Budget not found" });
+    if (requestedBudget.expanseType !== "Reimbursement") {
+      const access = getBudgetApprovalAccess(requestedBudget, await fetchBudgetApprover(user));
+      if (!access.canApproveBudget) return res.status(403).json({ message: `${access.approvalLevel} approval required from ${access.requiredApprover}` });
+      if (requestedBudget.status !== "Pending") return res.status(409).json({ message: "Only pending budgets can be rejected" });
+    }
     const rejectedBudget = await Budget.findByIdAndUpdate(
       { _id: budgetId },
-      { status: "Rejected" },
+      { status: "Rejected", rejectedBy: user },
       { new: true },
     );
 
@@ -1194,6 +1532,7 @@ const unapproveBudget = async (req, res, next) => {
     budget.isPaid = "Unpaid";
     budget.finance = budget.finance || {};
     budget.finance.approvedAt = undefined;
+    budget.finance.approvedBy = undefined;
 
     await budget.save({ validateModifiedOnly: true });
 
@@ -1226,6 +1565,13 @@ const uploadInvoice = async (req, res, next) => {
   const logAction = "Upload Invoice";
   const logSourceKey = "budget";
   const { departmentName } = req.body;
+  let retainedInvoices = [];
+  try {
+    retainedInvoices = JSON.parse(req.body.retainedInvoices || "[]");
+    if (!Array.isArray(retainedInvoices)) retainedInvoices = [];
+  } catch {
+    retainedInvoices = [];
+  }
   const files = req.files || [];
   const { user, ip, company } = req;
   const { budgetId } = req.params;
@@ -1249,10 +1595,6 @@ const uploadInvoice = async (req, res, next) => {
     if (!mongoose.Types.ObjectId.isValid(budgetId)) {
       throw new CustomError("Invalid budget Id provided", logPath, logAction, logSourceKey);
     }
-    if (!files.length) {
-      throw new CustomError("Invoice file was not provided", logPath, logAction, logSourceKey);
-    }
-
     const invalidFile = files.find((file) =>
       !allowedMimeTypes.includes(file.mimetype) &&
       !(file.originalname.toLowerCase().endsWith(".csv") &&
@@ -1284,8 +1626,46 @@ const uploadInvoice = async (req, res, next) => {
         logSourceKey,
       );
     }
-    if (foundBudget.invoiceAttached) {
-      throw new CustomError("Invoice has already been uploaded", logPath, logAction, logSourceKey);
+    // Previous one-time upload restriction retained for reference. Re-uploading
+    // now replaces the saved invoice files through the existing $set below.
+    // if (foundBudget.invoiceAttached) {
+    //   throw new CustomError(
+    //     "Invoice has already been uploaded",
+    //     logPath,
+    //     logAction,
+    //     logSourceKey,
+    //   );
+    // }
+
+    const savedInvoices = foundBudget.invoices?.length
+      ? foundBudget.invoices.map((invoice) =>
+          typeof invoice.toObject === "function" ? invoice.toObject() : invoice,
+        )
+      : foundBudget.invoice?.link
+        ? [
+            typeof foundBudget.invoice.toObject === "function"
+              ? foundBudget.invoice.toObject()
+              : foundBudget.invoice,
+          ]
+        : [];
+    const retainedKeys = new Set(
+      retainedInvoices.flatMap((invoice) =>
+        [invoice?.id, invoice?.link].filter(Boolean).map(String),
+      ),
+    );
+    const verifiedRetainedInvoices = savedInvoices.filter(
+      (invoice) =>
+        retainedKeys.has(String(invoice.id)) ||
+        retainedKeys.has(String(invoice.link)),
+    );
+
+    if (verifiedRetainedInvoices.length + files.length > 15) {
+      throw new CustomError(
+        "You can attach a maximum of 15 files",
+        logPath,
+        logAction,
+        logSourceKey,
+      );
     }
 
     const uploadedInvoices = await Promise.all(
@@ -1310,15 +1690,17 @@ const uploadInvoice = async (req, res, next) => {
         };
       }),
     );
+    const nextInvoices = [...verifiedRetainedInvoices, ...uploadedInvoices];
 
     const updatedBudget = await Budget.findByIdAndUpdate(
       budgetId,
       {
-        $set: {
-          invoice: uploadedInvoices[0],
-          invoices: uploadedInvoices,
-          invoiceAttached: true,
-        },
+        ...(nextInvoices.length > 0
+          ? { $set: { invoices: nextInvoices, invoice: nextInvoices[0], invoiceAttached: true } }
+          : {
+              $set: { invoices: [], invoiceAttached: false },
+              $unset: { invoice: 1 },
+            }),
       },
       { new: true },
     ).exec();
@@ -1329,18 +1711,18 @@ const uploadInvoice = async (req, res, next) => {
     await createLog({
       path: logPath,
       action: logAction,
-      remarks: `${uploadedInvoices.length} invoice(s) uploaded successfully for ${departmentName} department`,
+      remarks: `${nextInvoices.length} invoice(s) saved successfully for ${departmentName} department`,
       status: "Success",
       user,
       ip,
       company,
       sourceKey: logSourceKey,
       sourceId: updatedBudget._id,
-      changes: { invoices: uploadedInvoices },
+      changes: { invoices: nextInvoices },
     });
 
     return res.status(200).json({
-      message: `${uploadedInvoices.length} invoice(s) uploaded successfully`,
+      message: `${nextInvoices.length} invoice(s) saved successfully`,
     });
   } catch (error) {
     next(
@@ -1659,6 +2041,7 @@ module.exports = {
   approveBudget,
   rejectBudget,
   updateBudget,
+  updateFinanceAmount,
   deleteBudget,
   restoreBudget,
   fetchBudget,

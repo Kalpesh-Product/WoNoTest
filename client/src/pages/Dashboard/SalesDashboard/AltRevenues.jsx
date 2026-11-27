@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CircularProgress, MenuItem, TextField } from "@mui/material";
+import { MenuItem, TextField } from "@mui/material";
+import SalesDashboardPageSkeleton from "./SalesDashboardPageSkeleton";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import dayjs from "dayjs";
@@ -130,6 +131,14 @@ const AltRevenues = ({ showChart = true }) => {
       },
     });
 
+  const { data: alternateClients = [] } = useQuery({
+    queryKey: ["alternateClients"],
+    queryFn: async () => {
+      const response = await axios.get("/api/sales/get-alternate-clients");
+      return Array.isArray(response.data) ? response.data : [];
+    },
+  });
+
   useEffect(() => {
     const { gst, invoiceAmount } = getAlternateTaxCalculations(
       taxableAmountValue,
@@ -187,24 +196,20 @@ const AltRevenues = ({ showChart = true }) => {
     [alternateRevenueRows],
   );
 
-  const clientOptions = useMemo(() => {
-    const clientMap = new Map();
-    const pushName = (value) => {
-      const trimmedName = String(value || "").trim();
-      if (!trimmedName) return;
-
-      const normalizedName = trimmedName.toLowerCase();
-      if (!clientMap.has(normalizedName)) {
-        clientMap.set(normalizedName, trimmedName);
-      }
-    };
-
-    alternateRevenueRows.forEach((item) =>
-      pushName(item?.name || item?.clientName || item?.clientInvoiceName),
-    );
-
-    return [...clientMap.values()].sort((a, b) => a.localeCompare(b));
-  }, [alternateRevenueRows]);
+  const clientOptions = useMemo(
+    () =>
+      alternateClients
+        .filter(
+          (client) => client?.clientName && client?.isActive !== false,
+        )
+        .map((client) => ({
+          value: client.clientName,
+          label: client.clientName,
+          particulars: client.particulars || "",
+        }))
+        .sort((first, second) => first.label.localeCompare(second.label)),
+    [alternateClients],
+  );
 
   const graphData = useMemo(
     () =>
@@ -334,7 +339,11 @@ const AltRevenues = ({ showChart = true }) => {
     );
 
     reset({
-      selectedClient: row.name || "",
+      selectedClient: clientOptions.some(
+        (option) => option.value === row.name,
+      )
+        ? row.name
+        : "",
       name: row.name || "",
       clientInvoiceName: row.clientInvoiceName || "",
       particulars: row.particulars || "",
@@ -369,8 +378,8 @@ const AltRevenues = ({ showChart = true }) => {
       mutationFn: async (values) => {
         const formData = new FormData();
         formData.append("revenueId", editRow?._id || "");
-        if (values.selectedClient) {
-          formData.append("originalClientName", values.selectedClient);
+        if (editRow?.name) {
+          formData.append("originalClientName", editRow.name);
         }
 
         [
@@ -419,6 +428,8 @@ const AltRevenues = ({ showChart = true }) => {
             : "Alternate revenue added successfully",
         );
         queryClient.invalidateQueries({ queryKey: ["alternateRevenue"] });
+        queryClient.invalidateQueries({ queryKey: ["alternateClients"] });
+        queryClient.invalidateQueries({ queryKey: ["view-clients-alternate"] });
         closeFormModal();
       },
       onError: (error) =>
@@ -568,7 +579,9 @@ const AltRevenues = ({ showChart = true }) => {
 
   return (
     <div className="flex flex-col gap-4">
-      {showChart && !isLoadingAlternateRevenue ? (
+      {showChart && (isLoadingAlternateRevenue ? (
+        <SalesDashboardPageSkeleton chartTitle="ANNUAL MONTHLY ALTERNATE REVENUES" />
+      ) : (
         <FyBarGraph
           graphTitle="ANNUAL MONTHLY ALTERNATE REVENUES"
           chartOptions={options}
@@ -579,12 +592,10 @@ const AltRevenues = ({ showChart = true }) => {
           onSelectedFYChange={setSelectedFY}
           disableHoverCrosshair
         />
-      ) : null}
+      ))}
 
       {isLoadingAlternateRevenue ? (
-        <div className="flex h-72 justify-center items-center">
-          <CircularProgress />
-        </div>
+        <SalesDashboardPageSkeleton tableTitle={isBillingView ? "Alternate Revenue Source Invoicing" : "Monthly Revenue with Source Details"} />
       ) : (
         <WidgetTable
           tableTitle={
@@ -753,8 +764,15 @@ const AltRevenues = ({ showChart = true }) => {
                       Boolean(String(clientNameValue || "").trim())
                     }
                     onChange={(event) => {
-                      field.onChange(event);
-                      setValue("name", event.target.value, {
+                      const value = event.target.value;
+                      field.onChange(value);
+                      const selectedOption = clientOptions.find(
+                        (option) => option.value === value,
+                      );
+                      setValue("name", selectedOption?.label || "", {
+                        shouldDirty: true,
+                      });
+                      setValue("particulars", selectedOption?.particulars || "", {
                         shouldDirty: true,
                       });
                     }}
@@ -763,8 +781,8 @@ const AltRevenues = ({ showChart = true }) => {
                   >
                     <MenuItem value="">Select Client</MenuItem>
                     {clientOptions.map((client) => (
-                      <MenuItem key={client} value={client}>
-                        {client}
+                      <MenuItem key={client.value} value={client.value}>
+                        {client.label}
                       </MenuItem>
                     ))}
                   </TextField>

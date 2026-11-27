@@ -1,8 +1,14 @@
+import { useFinanceNavigate as useNavigate } from "../financeDashboard1";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { Chip } from "@mui/material";
+import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { toast } from "sonner";
-import { useNavigate } from "react-router-dom";
+
+import DetalisFormatted from "../../../../components/DetalisFormatted";
+import PaidAmountHistory from "../../../../components/PaidAmountHistory";
+import MuiModal from "../../../../components/MuiModal";
 import PageFrame from "../../../../components/Pages/PageFrame";
 import ThreeDotMenu from "../../../../components/ThreeDotMenu";
 import YearWiseTable from "../../../../components/Tables/YearWiseTable";
@@ -10,22 +16,34 @@ import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import useAuth from "../../../../hooks/useAuth";
 import { inrFormat } from "../../../../utils/currencyFormat";
 import humanDate from "../../../../utils/humanDateForamt";
+import getUserName from "../../../../utils/getUserName";
 import { queryClient } from "../../../../main";
 
 const TECH_DEPARTMENT_ID = "6798ba9de469e809084e2494";
+const getBudgetHistoryRowId = ({ data }) => String(data._id);
 
 const isTechDepartmentUser = (user) =>
   (Array.isArray(user?.departments) ? user.departments : []).some(
     (department) =>
       String(department?._id || department) === TECH_DEPARTMENT_ID ||
-      String(department?.name || "").trim().toLowerCase() ===
-        "tech department",
+      String(department?.name || "")
+        .trim()
+        .toLowerCase() === "tech department",
   );
+
+const BudgetViewDetail = ({ detail, ...props }) => {
+  const isMissing =
+    detail == null ||
+    (typeof detail === "string" &&
+      ["", "-", "--", "\u2013", "\u2014"].includes(detail.trim()));
+  return <DetalisFormatted {...props} detail={isMissing ? "\u2014" : detail} />;
+};
 
 const BudgetHistory = () => {
   const axios = useAxiosPrivate();
   const { auth } = useAuth();
   const navigate = useNavigate();
+  const [viewDetails, setViewDetails] = useState(null);
   const canUseBulkBudgetActions = isTechDepartmentUser(auth?.user);
   const pendingApprovalsPath =
     "/app/dashboard/finance-dashboard/billing/budget-request/pending-approvals-budget";
@@ -116,15 +134,25 @@ const BudgetHistory = () => {
     },
     { field: "expanseName", headerName: "Expense Name", flex: 1.5 },
     { field: "expanseType", headerName: "Expense Type", flex: 1.2 },
-     { field: "paymentType", headerName: "Payment Type", flex: 1.2 },
-    { field: "projectedAmount", headerName: "Projected Amount (INR)", flex: 1.2 },
+    { field: "paymentType", headerName: "Payment Type", flex: 1.2 },
+    {
+      field: "projectedAmount",
+      headerName: "Projected Amount (INR)",
+      flex: 1.2,
+    },
     { field: "actualAmount", headerName: "Actual Amount (INR)", flex: 1.2 },
+    { field: "financeAmount", headerName: "Paid Amount (INR)", flex: 1.2 },
+    {
+      field: "remainingAmount",
+      headerName: "Remaining Amount (INR)",
+      flex: 1.2,
+    },
     { field: "dueDate", headerName: "Due Date", flex: 1.1 },
     {
       field: "status",
       headerName: "Approval Status",
       flex: 1,
-       pinned: "right",
+      pinned: "right",
       cellRenderer: (params) => {
         const status = String(params?.value || "-");
         const normalizedStatus = status.toLowerCase();
@@ -152,37 +180,53 @@ const BudgetHistory = () => {
         );
       },
     },
-    ...(canUseBulkBudgetActions
-      ? [
-          {
-            field: "actions",
-            headerName: "Actions",
-            pinned: "right",
-            width: 110,
-            cellRenderer: (params) => {
-              const isApproved =
-                String(params.data?.status || "").toLowerCase() === "approved";
+    {
+      field: "actions",
+      headerName: "Actions",
+      pinned: "right",
+      width: canUseBulkBudgetActions ? 110 : 90,
+      cellRenderer: (params) => {
+        const isApproved =
+          String(params.data?.status || "").toLowerCase() === "approved";
 
-              if (!isApproved) return null;
+        return (
+          <div className="flex h-full items-center gap-2">
+            <button
+              type="button"
+              className="text-subtitle text-primary cursor-pointer"
+              title="View budget details"
+              aria-label="View budget details"
+              onClick={() =>
+                setViewDetails({
+                  ...params.data,
+                  srNo:
+                    params.node?.rowIndex == null
+                      ? params.data.srNo
+                      : params.node.rowIndex + 1,
+                })
+              }
+            >
+              <MdOutlineRemoveRedEye />
+            </button>
 
-              return (
-                <ThreeDotMenu
-                  rowId={params.data?._id}
-                  menuItems={[
-                    {
-                      label: isUnapprovePending ? "Returning..." : "Unapprove",
-                      onClick: () => {
-                        if (isUnapprovePending) return;
-                        unapproveBudget(params.data._id);
-                      },
+            {canUseBulkBudgetActions && isApproved && (
+              <ThreeDotMenu
+                rowId={params.data?._id}
+                menuItems={[
+                  {
+                    label: isUnapprovePending ? "Returning..." : "Unapprove",
+                    onClick: () => {
+                      if (isUnapprovePending) return;
+                      unapproveBudget(params.data._id);
                     },
-                  ]}
-                />
-              );
-            },
-          },
-        ]
-      : []),
+                  },
+                ]}
+              />
+            )}
+          </div>
+        );
+      },
+    },
   ];
 
   const tableData = budgetHistory
@@ -202,18 +246,79 @@ const BudgetHistory = () => {
       const isBulkBudget = item?.isExtraBudget === false;
 
       return (
-        hasBudgetShape && !hasVoucherData && isApprovedOrRejected &&
+        hasBudgetShape &&
+        !hasVoucherData &&
+        isApprovedOrRejected &&
         (isExtraBudget || isBulkBudget)
       );
     })
-    .map((item) => ({
-      ...item,
-      projectedAmount: inrFormat(item?.projectedAmount || 0),
-      actualAmount: inrFormat(item?.actualAmount || 0),
-      dueDate: item?.dueDate ? humanDate(item.dueDate) : "-",
-      dueDateRaw: item?.dueDate ? dayjs(item.dueDate).toISOString() : null,
-      status: item?.status || "-",
-    }));
+    .map((item) => {
+      const invoice = item?.invoice || {};
+      const unit = item?.unit || {};
+      const projectedAmountRaw = Number(item?.projectedAmount || 0);
+      const financeAmountRaw = Number(item?.financeAmount || 0);
+
+      return {
+        ...item,
+        department: item?.department?.name || item?.department || "-",
+        unitName: unit?.unitName || "-",
+        unitNo: unit?.unitNo || "-",
+        buildingName: unit?.building?.buildingName || "-",
+        projectedAmountRaw,
+        actualAmountRaw: item?.actualAmount || 0,
+        financeAmountRaw,
+        remainingAmountRaw: Number(item?.actualAmount || 0) - financeAmountRaw,
+        projectedAmount: inrFormat(projectedAmountRaw),
+        financeAmount: inrFormat(financeAmountRaw),
+        remainingAmount: inrFormat(
+          Number(item?.actualAmount || 0) - financeAmountRaw,
+        ),
+        actualAmount: inrFormat(item?.actualAmount || 0),
+        dueDate: item?.dueDate ? humanDate(item.dueDate) : "-",
+        dueDateRaw: item?.dueDate ? dayjs(item.dueDate).toISOString() : null,
+        invoiceName: invoice?.name || "-",
+        invoiceDate: invoice?.date ? humanDate(invoice.date) : "-",
+        invoiceLink: invoice?.link || "-",
+        status: item?.status || "-",
+        isPaid: item?.status === "Approved" ? "Paid" : "Unpaid",
+      };
+    });
+
+  const invoiceFiles = viewDetails
+    ? (viewDetails?.invoices?.length
+        ? viewDetails.invoices
+        : viewDetails?.invoice?.link
+          ? [viewDetails.invoice]
+          : []
+      ).filter((file) => file?.link)
+    : [];
+
+  const invoiceChips = invoiceFiles.length ? (
+    <span className="flex max-w-full flex-wrap gap-2">
+      {invoiceFiles.map((file, index) => {
+        const name = file.name || `Invoice ${index + 1}`;
+
+        return (
+          <Chip
+            key={file.id || `${file.link}-${index}`}
+            component="a"
+            href={file.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            clickable
+            label={name}
+            title={name}
+            size="small"
+            variant="outlined"
+            color="primary"
+            sx={{ maxWidth: "100%" }}
+          />
+        );
+      })}
+    </span>
+  ) : (
+    "-"
+  );
 
   return (
     <PageFrame>
@@ -228,6 +333,7 @@ const BudgetHistory = () => {
         exportData
         checkbox={canUseBulkBudgetActions}
         checkAll={canUseBulkBudgetActions}
+        getRowId={getBudgetHistoryRowId}
         isRowSelectable={(node) =>
           canUseBulkBudgetActions &&
           String(node.data?.status || "").toLowerCase() === "approved"
@@ -239,18 +345,141 @@ const BudgetHistory = () => {
               : "Unapprove All"
             : undefined
         }
+        batchButtonPosition="aboveFilter"
         handleBatchAction={(selectedRows) => {
           if (!canUseBulkBudgetActions || isBulkUnapprovePending) return;
           unapproveSelectedBudgets(selectedRows);
         }}
       />
+
+      {viewDetails && (
+        <MuiModal
+          open={Boolean(viewDetails)}
+          onClose={() => setViewDetails(null)}
+          title={
+            <span className="text-subtitle font-pmedium text-primary my-4 uppercase">
+              Department-Invoice Approval Budget Summary
+            </span>
+          }
+        >
+          <div className="space-y-3">
+            <BudgetViewDetail title="Sr No" detail={viewDetails.srNo} />
+            <BudgetViewDetail
+              title="Department"
+              detail={viewDetails.department || "-"}
+            />
+            <BudgetViewDetail
+              title="Expense Name"
+              detail={viewDetails.expanseName || "-"}
+            />
+            <BudgetViewDetail
+              title="Requested By"
+              detail={getUserName(viewDetails.requestedBy)}
+            />
+            <BudgetViewDetail
+              title="Expense Type"
+              detail={viewDetails.expanseType || "-"}
+            />
+            <BudgetViewDetail
+              title="Vendor"
+              detail={
+                viewDetails.vendor?.companyName ||
+                viewDetails.vendor?.name ||
+                "-"
+              }
+            />
+            <BudgetViewDetail
+              title="Payment Type"
+              detail={viewDetails.paymentType || "-"}
+            />
+            <BudgetViewDetail
+              title="Projected Amount"
+              detail={`INR ${Number(viewDetails.projectedAmountRaw || 0).toLocaleString("en-IN")}`}
+            />
+            <BudgetViewDetail
+              title="Actual Amount"
+              detail={`INR ${Number(viewDetails.actualAmountRaw || 0).toLocaleString("en-IN")}`}
+            />
+            <BudgetViewDetail
+              title="Paid Amount"
+              detail={`INR ${Number(viewDetails.financeAmountRaw || 0).toLocaleString("en-IN")}`}
+            />
+            <BudgetViewDetail
+              title="Paid Amount History"
+              detail={
+                <PaidAmountHistory
+                  history={viewDetails.financeAmountHistory}
+                  currentAmount={viewDetails.financeAmountRaw}
+                  currentDate={viewDetails.financeAmountDate}
+                />
+              }
+            />
+            <BudgetViewDetail
+              title="Remaining Amount"
+              detail={`INR ${Number(viewDetails.remainingAmountRaw || 0).toLocaleString("en-IN")}`}
+            />
+
+            <BudgetViewDetail
+              title="Unit"
+              detail={viewDetails.unitName || "-"}
+            />
+            <BudgetViewDetail
+              title="Unit No"
+              detail={viewDetails.unitNo || "-"}
+            />
+            <BudgetViewDetail
+              title="Building"
+              detail={viewDetails.buildingName || "-"}
+            />
+            <BudgetViewDetail
+              title="Due Date"
+              detail={viewDetails.dueDate || "-"}
+            />
+            <BudgetViewDetail
+              title="Invoice Name"
+              detail={`${invoiceFiles.length} ${invoiceFiles.length === 1 ? "file" : "files"} uploaded`}
+            />
+            <BudgetViewDetail
+              title="Invoice Date"
+              detail={viewDetails.invoiceDate || "-"}
+            />
+            <BudgetViewDetail
+              title="Approval Status"
+              detail={viewDetails.status || "-"}
+            />
+            {viewDetails.status === "Rejected" && (
+              <BudgetViewDetail
+                title="Rejected By"
+                detail={viewDetails.rejectedByName}
+              />
+            )}
+            {viewDetails.status === "Approved" && (
+              <BudgetViewDetail
+                title="Approver Name"
+                detail={
+                  viewDetails.approverName ||
+                  viewDetails.requiredApprover ||
+                  "\u2014"
+                }
+              />
+            )}
+            <BudgetViewDetail
+              title="Paid Status"
+              detail={viewDetails.isPaid || "Unpaid"}
+            />
+            <BudgetViewDetail title="Invoice File" detail={invoiceChips} />
+            <BudgetViewDetail
+              title="Level"
+              detail={viewDetails.approvalLevel || "\u2014"}
+            />
+          </div>
+        </MuiModal>
+      )}
     </PageFrame>
   );
 };
 
 export default BudgetHistory;
-
-
 
 // import { useQuery } from "@tanstack/react-query";
 // import dayjs from "dayjs";
@@ -329,7 +558,6 @@ export default BudgetHistory;
 // };
 
 // export default BudgetHistory;
-
 
 // import dayjs from "dayjs";
 // import { useQuery } from "@tanstack/react-query";

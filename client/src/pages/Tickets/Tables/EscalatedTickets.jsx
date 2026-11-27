@@ -50,7 +50,7 @@ const EscalatedTickets = ({
 
   // Fetch Supported Tickets
   const { data: escalatedTickets = [], isLoading } = useQuery({
-    queryKey: ["escalate-tickets"],
+    queryKey: ["escalate-tickets", departmentId],
     queryFn: async () => {
       const response = await axios.get(
         `/api/tickets/ticket-filter/escalate/${departmentId}`,
@@ -58,6 +58,9 @@ const EscalatedTickets = ({
 
       return response.data;
     },
+    enabled: Boolean(departmentId),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const handleViewTicket = (ticket) => {
@@ -107,6 +110,9 @@ const { mutate, isPending: isClosingTicket } = useMutation({
       queryClient.invalidateQueries({
         queryKey: ["escalate-tickets"],
       });
+      queryClient.invalidateQueries({ queryKey: ["tickets-data"] });
+      queryClient.invalidateQueries({ queryKey: ["closed-tickets"] });
+      queryClient.invalidateQueries({ queryKey: ["all-tickets"] });
     },
     onError: (err) => {
       toast.error(err.response.data.message || "Failed to close ticket");
@@ -336,7 +342,7 @@ const { mutate, isPending: isClosingTicket } = useMutation({
         {/* <span className="text-subtitle">{title}</span> */}
       </div>
       <div className="w-full">
-        <AgTable data={rows} columns={recievedTicketsColumns} search />
+        <AgTable loading={isLoading} data={rows} columns={recievedTicketsColumns} dateColumn="escalatedAt" search />
         <MuiModal
           open={openView}
           onClose={() => setOpenView(false)}
@@ -424,7 +430,7 @@ const { mutate, isPending: isClosingTicket } = useMutation({
                 detail={formatDateTime(selectedTicket?.escalatedAt)}
               />
               <DetalisFormatted
-                title="Reason for Escalated"
+                title="Reason for Escalation"
                 detail={selectedTicket?.reasonForEscalated || ""}
               />
               <TicketAttachments

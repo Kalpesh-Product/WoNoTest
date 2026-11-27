@@ -48,7 +48,7 @@ const AssignedTickets = ({
 
   // Fetch Supported Tickets
   const { data: supportedTickets = [], isLoading } = useQuery({
-    queryKey: ["assigned-tickets"],
+    queryKey: ["assigned-tickets", departmentId],
     queryFn: async () => {
       try {
         const response = await axios.get(
@@ -60,6 +60,9 @@ const AssignedTickets = ({
         console.error(error);
       }
     },
+    enabled: Boolean(departmentId),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const handleOpenAssignModal = (ticketId) => {
@@ -123,15 +126,15 @@ const AssignedTickets = ({
   const formatAssignments = (assignments = []) => {
     const assignmentDetails = Array.isArray(assignments)
       ? assignments.map((assignment) => {
-        const assignee = assignment?.assignee;
-        const assigneeName =
-          assignee?.firstName && assignee?.lastName
-            ? `${assignee.firstName} ${assignee.lastName}`
-            : "Unknown";
-        const assignedAtFormatted = formatDateTime(assignment?.assignedAt);
+          const assignee = assignment?.assignee;
+          const assigneeName =
+            assignee?.firstName && assignee?.lastName
+              ? `${assignee.firstName} ${assignee.lastName}`
+              : "Unknown";
+          const assignedAtFormatted = formatDateTime(assignment?.assignedAt);
 
-        return { assigneeName, assignedAtFormatted };
-      })
+          return { assigneeName, assignedAtFormatted };
+        })
       : [];
 
     const assignedToDisplay = assignmentDetails
@@ -150,69 +153,85 @@ const AssignedTickets = ({
     return !tickets.length
       ? []
       : tickets.map((ticket, index) => {
-        const mostRecentAssignment = Array.isArray(ticket.assignedTo)
-          ? ticket.assignedTo[ticket.assignedTo.length - 1]
-          : null;
-        const mostRecentAssigneeName =
-          mostRecentAssignment?.assignee?.firstName &&
+          const mostRecentAssignment = Array.isArray(ticket.assignedTo)
+            ? ticket.assignedTo[ticket.assignedTo.length - 1]
+            : null;
+          const mostRecentAssigneeName =
+            mostRecentAssignment?.assignee?.firstName &&
             mostRecentAssignment?.assignee?.lastName
-            ? `${mostRecentAssignment.assignee.firstName} ${mostRecentAssignment.assignee.lastName}`
-            : ticket.assignees?.length
-              ? `${ticket.assignees[ticket.assignees.length - 1]?.firstName || ""} ${ticket.assignees[ticket.assignees.length - 1]?.lastName || ""}`.trim() ||
-              "N/A"
-              : "N/A";
+              ? `${mostRecentAssignment.assignee.firstName} ${mostRecentAssignment.assignee.lastName}`
+              : ticket.assignees?.length
+                ? `${ticket.assignees[ticket.assignees.length - 1]?.firstName || ""} ${ticket.assignees[ticket.assignees.length - 1]?.lastName || ""}`.trim() ||
+                  "N/A"
+                : "N/A";
 
-        const supportTicket = {
-          id: ticket._id,
-          srno: index + 1,
-          description: ticket.description,
-          raisedBy:
-            ticket.raisedBy?.firstName && ticket.raisedBy?.lastName
-              ? `${ticket.raisedBy.firstName} ${ticket.raisedBy.lastName}`
-              : "Unknown",
-          recentAssignee: mostRecentAssigneeName,
-          raisedAt: ticket.createdAt,
-          raisedToDepartment: ticket.raisedToDepartment.name,
-          selectedDepartment:
-            Array.isArray(ticket.raisedBy?.departments) &&
+          const supportTicket = {
+            sourceTicket: ticket,
+            id: ticket._id,
+            srno: index + 1,
+            description: ticket.description,
+            raisedBy:
+              ticket.raisedBy?.firstName && ticket.raisedBy?.lastName
+                ? `${ticket.raisedBy.firstName} ${ticket.raisedBy.lastName}`
+                : "Unknown",
+            recentAssignee: mostRecentAssigneeName,
+            raisedAt: ticket.createdAt,
+            raisedToDepartment: ticket.raisedToDepartment.name,
+            selectedDepartment:
+              Array.isArray(ticket.raisedBy?.departments) &&
               ticket.raisedBy.departments.length > 0
-              ? ticket.raisedBy.departments.map((dept) => dept.name)
-              : ["N/A"],
-          priority: ticket.priority,
-          ticketTitle: ticket.ticket || "No Title",
-          ...(() => {
-            const { assignedToDisplay, assignmentDetails } =
-              formatAssignments(ticket.assignedTo);
-            return {
-              assignees: assignedToDisplay || "N/A",
-              assignedToDetails: assignmentDetails,
-            };
-          })(),
-          assignees:
-            ticket.assignees.length > 0
-              ? `${ticket.assignees.map(
-                (item) => `${item.firstName} ${item.lastName}`,
-              )}`
-              : "N/A",
-          tickets:
-            ticket.assignees.length > 0
-              ? "Assigned Ticket"
-              : ticket.ticket?.acceptedBy
-                ? "Accepted Ticket"
+                ? ticket.raisedBy.departments.map((dept) => dept.name)
+                : ["N/A"],
+            priority: ticket.priority,
+            ticketTitle: ticket.ticket || "No Title",
+            ...(() => {
+              const { assignedToDisplay, assignmentDetails } =
+                formatAssignments(ticket.assignedTo);
+              return {
+                assignees: assignedToDisplay || "N/A",
+                assignedToDetails: assignmentDetails,
+              };
+            })(),
+            assignees:
+              ticket.assignees.length > 0
+                ? `${ticket.assignees.map(
+                    (item) => `${item.firstName} ${item.lastName}`,
+                  )}`
                 : "N/A",
-          assignedAt: ticket.assignedAt || "N/A",
-          status: ticket.status || "Pending",
-          image: ticket.image?.url || null,
-          attachments: ticket.attachments || [],
-        };
+            tickets:
+              ticket.assignees.length > 0
+                ? "Assigned Ticket"
+                : ticket.ticket?.acceptedBy
+                  ? "Accepted Ticket"
+                  : "N/A",
+            assignedAt:
+              mostRecentAssignment?.assignedAt || ticket.assignedAt || "N/A",
+            assignedAtRaw:
+              mostRecentAssignment?.assignedAt || ticket.assignedAt || null,
+            status: ticket.status || "Pending",
+            image: ticket.image?.url || null,
+            attachments: ticket.attachments || [],
+          };
 
-        return supportTicket;
-      });
+          return supportTicket;
+        });
   };
 
   const recievedTicketsColumns = [
-    { field: "srno", headerName: "Sr No", width: 200, minWidth: 190, maxWidth: 220 },
-    { field: "ticketTitle", headerName: "Ticket Title", flex: 1, minWidth: 220, wrapText: true },
+    {
+      field: "srno",
+      headerName: "Sr No",
+      width: 200,
+      minWidth: 190,
+      maxWidth: 220,
+    },
+    {
+      field: "ticketTitle",
+      headerName: "Ticket Title",
+      flex: 1,
+      minWidth: 220,
+      wrapText: true,
+    },
     {
       field: "selectedDepartment",
       headerName: "From Department",
@@ -220,8 +239,20 @@ const AssignedTickets = ({
       minWidth: 210,
       wrapText: true,
     },
-    { field: "raisedBy", headerName: "Raised By", flex: 1, minWidth: 180, wrapText: true },
-    { field: "recentAssignee", headerName: "Assignees", flex: 1, minWidth: 180, wrapText: true },
+    {
+      field: "raisedBy",
+      headerName: "Raised By",
+      flex: 1,
+      minWidth: 180,
+      wrapText: true,
+    },
+    {
+      field: "recentAssignee",
+      headerName: "Assignees",
+      flex: 1,
+      minWidth: 180,
+      wrapText: true,
+    },
     // { field: "assignees", headerName: "Assigned To", width: 300 },
     // {
     //   field: "tickets",
@@ -334,19 +365,19 @@ const AssignedTickets = ({
         const conditionalItems = [
           ...(canReassignTicket
             ? [
-              {
-                label: "Re-Assign",
-                onClick: () => handleOpenAssignModal(params.data.id),
-              },
-            ]
+                {
+                  label: "Re-Assign",
+                  onClick: () => handleOpenAssignModal(params.data.id),
+                },
+              ]
             : []),
           ...(canEscalateTicket
             ? [
-              {
-                label: "Escalate",
-                onClick: () => handleEscalateTicket(params.data),
-              },
-            ]
+                {
+                  label: "Escalate",
+                  onClick: () => handleEscalateTicket(params.data),
+                },
+              ]
             : []),
           {
             label: "Support",
@@ -432,8 +463,9 @@ const AssignedTickets = ({
   };
 
   const { data: subOrdinates = [], isPending: isSubOrdinates } = useQuery({
-    queryKey: ["sub-ordinates"],
+    queryKey: ["sub-ordinates", departmentId],
     queryFn: fetchSubOrdinates,
+    enabled: Boolean(departmentId),
   });
 
   const { control, handleSubmit, reset } = useForm({
@@ -491,7 +523,7 @@ const AssignedTickets = ({
     queryFn: async () => {
       try {
         const response = await axios.get(
-          "api/company/get-company-data?field=selectedDepartments",
+          "/api/company/get-company-data?field=selectedDepartments",
         );
         return response.data?.selectedDepartments;
       } catch (error) {
@@ -564,6 +596,8 @@ const AssignedTickets = ({
       <div className="w-full">
         {!isClosingTicket ? (
           <AgTable
+            loading={isLoading}
+            dateColumn="assignedAt"
             key={rows.length}
             data={rows}
             columns={recievedTicketsColumns}
@@ -762,6 +796,23 @@ const AssignedTickets = ({
               title="Raised To Department"
               detail={selectedTicket.raisedToDepartment || "N/A"}
             />
+            {selectedTicket?.sourceTicket?.acceptedBy && (
+              <DetalisFormatted
+                title="Accepted By"
+                detail={[
+                  selectedTicket.sourceTicket.acceptedBy.firstName,
+                  selectedTicket.sourceTicket.acceptedBy.lastName,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              />
+            )}
+            {selectedTicket?.sourceTicket?.acceptedAt && (
+              <DetalisFormatted
+                title="Accepted At"
+                detail={formatDateTime(selectedTicket.sourceTicket.acceptedAt)}
+              />
+            )}
             {selectedTicket?.assignedToDetails?.length ? (
               <div className="text-content flex items-start w-full">
                 <span className="w-[50%]">Assignees</span>
@@ -838,7 +889,7 @@ const AssignedTickets = ({
           />
         </form>
       </MuiModal> */}
-        <MuiModal
+      <MuiModal
         open={closeModal}
         onClose={() => {
           resetCloseForm();

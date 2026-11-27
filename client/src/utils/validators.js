@@ -2,9 +2,11 @@
 export const noOnlyWhitespace = (value) =>
   value.trim().length > 0 || "Field cannot be only whitespace";
 
-// Alphanumeric with space, underscore, hyphen
+// Unicode alphanumeric with whitespace, underscore, and hyphen.
+// `\s` also accepts textarea line breaks and non-standard spaces that can look
+// identical to a regular space in the UI.
 export const isAlphanumeric = (value) =>
-  /^[a-zA-Z0-9 _-]+$/.test(value) ||
+  /^[\p{L}\p{M}\p{N}\s_-]+$/u.test(value) ||
   "Only alphanumeric characters, spaces, underscores, and hyphens are allowed.";
 
 // Valid email
@@ -32,3 +34,14 @@ export const isValidIFSC = (value) =>
 export const isValidBankAccount = (value) =>
   /^\d{9,18}$/.test(value) ||
   "Enter a valid bank account number (9–18 digits). Example: 123456789012";
+
+export const isLinkedInProfileUrl = (value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:"
+      && ["linkedin.com", "www.linkedin.com"].includes(url.hostname.toLowerCase())
+      && /^\/(?:in|company)\/[^/\s]+\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+};

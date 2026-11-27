@@ -225,7 +225,7 @@ const clockIn = async (req, res, next) => {
             "clockInDetails.hasClockedIn": true,
             "clockInDetails.clockInTime": clockInTime,
             "clockInDetails.clockOutTime": null,
-            breaks: [],
+            "clockInDetails.breaks": [],
           },
         }
       )
@@ -280,23 +280,6 @@ const clockOut = async (req, res, next) => {
       return res
         .status(400)
         .json({ message: "Check-out cannot be before check-in" });
-    }
-
-    const snapshotWindow = getSnapshotShiftWindow(
-      attendance.shiftSnapshot,
-      attendance.inTime,
-    );
-    const shiftWindow = !snapshotWindow
-      ? await getEmployeeShiftWindow(user, company, attendance.inTime)
-      : {
-          latestCheckOut: new Date(
-            snapshotWindow.shiftEnd.getTime() + 60 * 60 * 1000,
-          ),
-        };
-    if (clockOutTime > shiftWindow.latestCheckOut) {
-      return res.status(400).json({
-        message: "Check-out is allowed up to 1 hour after the shift ends",
-      });
     }
 
     // ✅ Auto-end the last break if it's open
@@ -542,7 +525,7 @@ const endBreak = async (req, res, next) => {
           },
         },
         {
-          arrayFilters: [{ "last.end": null }],
+          arrayFilters: [{ "last.start": startBreakTime, "last.end": null }],
           new: true,
         }
       )
@@ -629,15 +612,31 @@ const getAttendance = async (req, res, next) => {
       return res.status(404).json({ message: "User not found" });
     }
 
-    const attendances = await Attendance.find({
+    const attendanceQuery = Attendance.find({
       user: user._id,
       company,
-    })
+    });
+    if (req.query.latest === "true") {
+      attendanceQuery.sort({ inTime: -1, createdAt: -1 }).limit(1);
+    }
+    const attendances = await attendanceQuery
       .lean()
       .exec();
 
     if (!attendances || attendances.length === 0) {
       return res.status(200).json([]);
+    }
+
+    if (req.query.latest === "true" && !attendances[0].outTime) {
+      const latest = attendances[0];
+      const pendingCorrection = await AttendanceCorrection.exists({
+        company,
+        user: user._id,
+        originalInTime: latest.inTime,
+        outTime: { $type: "date" },
+        status: "Pending",
+      });
+      latest.hasPendingClockOutCorrection = Boolean(pendingCorrection);
     }
 
     return res.status(200).json(attendances);
@@ -706,9 +705,9 @@ const correctAttendance = async (req, res, next) => {
       );
     }
 
-    if (!inTime && !outTime) {
+    if (!inTime && !outTime && !startBreak && !endBreak) {
       throw new CustomError(
-        "Provide the time to be corrected",
+        "Provide at least one attendance time to be corrected",
         logPath,
         logAction,
         logSourceKey
@@ -865,10 +864,26 @@ const correctAttendance = async (req, res, next) => {
       );
     }
 
-    const correctedBreaks =
-      breakStart && breakEnd ? [{ startBreak: breakStart, endBreak: breakEnd }] : [];
-
-    const originalBreaks = foundDate.breaks || [];
+    const originalBreaks = (foundDate.breaks || []).map((breakEntry) =>
+      typeof breakEntry?.toObject === "function"
+        ? breakEntry.toObject()
+        : { ...breakEntry },
+    );
+    const correctedBreaks = originalBreaks.map((breakEntry) => ({ ...breakEntry }));
+    if (breakStart && breakEnd) {
+      const correctedBreakEntry = {
+        startBreak: breakStart,
+        endBreak: breakEnd,
+      };
+      if (correctedBreaks.length > 0) {
+        correctedBreaks[0] = {
+          ...correctedBreaks[0],
+          ...correctedBreakEntry,
+        };
+      } else {
+        correctedBreaks.push(correctedBreakEntry);
+      }
+    }
 
     const newRequest = new AttendanceCorrection({
       inTime: clockIn,
@@ -913,7 +928,7 @@ const correctAttendance = async (req, res, next) => {
             "clockInDetails.hasClockedIn": false,
             "clockInDetails.clockInTime": null,
             "clockInDetails.clockOutTime": null,
-            breaks: [],
+            "clockInDetails.breaks": [],
           },
         }
       )

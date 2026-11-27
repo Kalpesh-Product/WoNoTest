@@ -228,7 +228,6 @@ const AssetsHome = () => {
     <div className="flex flex-col gap-4 p-4">
       <WidgetSection
         layout={1}
-        padding
         border
         // title={"DEPARTMENT WISE ASSETS"}
            title={tableTitle}
@@ -236,7 +235,7 @@ const AssetsHome = () => {
           inrFormat(totalAssetValue) || 0
         }`}
       >
-        <AgTable data={tableData} columns={departmentColumns} hideFilter />
+        <AgTable loading={isLoading} data={tableData} columns={departmentColumns} hideFilter search={false} exportData />
       </WidgetSection>
     </div>
   );

@@ -230,6 +230,7 @@ const AdminClientsData = () => {
             search={true}
             tableTitle={"Client Members Data"}
             key={clientsData.length}
+            loading={isClientsDataPending}
             data={[
               ...clientsData.map((item, index) => ({
                 id: index + 1,
@@ -276,7 +277,7 @@ const AdminClientsData = () => {
               })),
             ]}
             columns={[...viewEmployeeColumns, ...hiddenClientDetailColumns]}
-            headerActions={
+            summaryContent={
               <div className="flex items-center gap-2 flex-wrap">
                 <StatusChip status="Total" count={clientStats.total} variant="count" />
                 <StatusChip status="Active" count={clientStats.active} variant="count" />

@@ -235,6 +235,7 @@ const DepartmentInvoice = () => {
     <div className="flex flex-col gap-4">
       <PageFrame>
         <YearWiseTable
+          loading={isHrLoading}
           data={mappedRows}
           dropdownColumns={["department"]}
           columns={invoiceCreationColumns}
@@ -275,6 +276,10 @@ const DepartmentInvoice = () => {
             <DetalisFormatted
               title="Department"
               detail={viewDetails.department || "-"}
+            />
+            <DetalisFormatted
+              title="Vendor"
+              detail={viewDetails.vendorName || viewDetails.vendor?.companyName || viewDetails.vendor?.name || "-"}
             />
               <DetalisFormatted
               title="Unit"

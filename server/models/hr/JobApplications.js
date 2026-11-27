@@ -5,6 +5,10 @@ const jobApplicationsSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "Company",
   },
+  source: {
+    type: String,
+    default: "local",
+  },
   jobPosition: {
     type: String,
   },
@@ -75,6 +79,11 @@ const jobApplicationsSchema = new mongoose.Schema({
   },
   deletedAt: {
     type: Date,
+    default: null,
+  },
+  deletedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "UserData",
     default: null,
   },
 });

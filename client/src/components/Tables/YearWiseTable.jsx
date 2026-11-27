@@ -1,11 +1,12 @@
 import React, { useMemo, useState, useRef, useEffect } from "react";
 import { DateRangePicker } from "react-date-range";
-import { addDays, isWithinInterval } from "date-fns";
+import { addDays } from "date-fns";
 import dayjs from "dayjs";
 import AgTable from "../AgTable";
 import PrimaryButton from "../PrimaryButton";
 import humanDate from "../../utils/humanDateForamt";
-import { IconButton, Popover } from "@mui/material";
+import { IconButton, MenuItem, Popover, TextField } from "@mui/material";
+import { filterTableRows, parseTableDate, getCurrentMonthDateRange } from "../../utils/tableFilters";
 import { DatePicker } from "@mui/x-date-pickers";
 import { MdCalendarToday, MdChevronLeft, MdChevronRight } from "react-icons/md";
 import "react-date-range/dist/styles.css";
@@ -15,6 +16,7 @@ const YearWiseTable = ({
   data = [],
   columns = [],
   dateColumn,
+  dateFilterOptions = [],
   formatTime = true,
   formatDate = true,
   tableHeight,
@@ -28,7 +30,9 @@ const YearWiseTable = ({
   middleButtonTitle,
   middleButtonDisabled,
   handleMiddleSubmit,
+  titleRightContent,
   headerActions,
+  summaryContent,
   checkbox,
   checkAll,
   key,
@@ -37,15 +41,24 @@ const YearWiseTable = ({
   dropdownColumns = [],
   handleBatchAction,
   batchButton,
+  batchButtonPosition = "left",
   isRowSelectable,
+  showSelectedRowCount = false,
+  selectedRowCountGroupField,
+  getRowId,
   hideTitle = true,
   search = true,
+  hideFilter = false,
+  showTableControls = true,
   showEmptyTable = false,
   onMonthChange,
   onDateFilterChange,
   totalKey = "actualAmount",
   showDateNavigator = false,
   hideDateControls = false,
+  disableDateFilter = false,
+  filterOnlyAfterDateChange = false,
+  dateRangePlaceholders = false,
   selectedDateLabel = "",
   selectedDate,
   onSelectedDateChange,
@@ -59,6 +72,7 @@ const YearWiseTable = ({
   taskExportDateTimeFormatting = false,
   preserveCurrentMonthRange = false,
   serverPagination = false,
+  clientPagination = false,
   paginationPageSize,
   paginationPage = 1,
   paginationTotal = 0,
@@ -69,11 +83,16 @@ const YearWiseTable = ({
   searchValue = "",
   onSearchChange,
   getRowStyle,
+  compactToolbar = false,
+  loading = false,
 }) => {
   const agGridRef = useRef(null);
   const [exportTable, setExportTable] = useState(false);
   const [selectedRows, setSelectedRows] = useState([]);
   const today = useMemo(() => dayjs(), []);
+  const [selectedDateField, setSelectedDateField] = useState(dateColumn);
+  const activeDateField = dateFilterOptions.some((option) => option.field === selectedDateField)
+    ? selectedDateField : dateFilterOptions[0]?.field || dateColumn;
   const navigatorButtonSx = {
     alignItems: "center",
     backgroundColor: "#1e3d73",
@@ -109,6 +128,8 @@ const YearWiseTable = ({
     if (!dateColumn || showDateNavigator || isUserChangedRange) return; // ✅ skip if user manually changed or parent controls date navigation
     // if (!dateColumn || isUserChangedRange) return; // ✅ skip if user manually changed
 
+    if (disableDateFilter) return;
+
     if (initialDateRange) {
       setDateRange([
         {
@@ -122,7 +143,7 @@ const YearWiseTable = ({
     const currentMonthStart = today.startOf("month");
     const currentMonthEnd = today.endOf("month");
 
-    if (preserveCurrentMonthRange) {
+    if (preserveCurrentMonthRange || dateRangePlaceholders) {
       setDateRange([
         {
           startDate: currentMonthStart.toDate(),
@@ -134,7 +155,7 @@ const YearWiseTable = ({
     }
 
     if (!data.length) {
-      setDateRange([]);
+      setDateRange([getCurrentMonthDateRange()]);
       return;
     }
 
@@ -185,9 +206,11 @@ const YearWiseTable = ({
   }, [
     data,
     dateColumn,
+    disableDateFilter,
     initialDateRange,
     isUserChangedRange,
     preserveCurrentMonthRange,
+    dateRangePlaceholders,
     showDateNavigator,
     today,
   ]);
@@ -201,34 +224,29 @@ const YearWiseTable = ({
   const validDateSet = useMemo(() => {
     const set = new Set();
     data.forEach((item) => {
-      const d = dayjs(item[dateColumn]);
-      if (d.isValid()) set.add(d.format("YYYY-MM-DD"));
+      const date = parseTableDate(item[`${activeDateField}Raw`] ?? item[activeDateField]);
+      if (date) set.add(dayjs(date).format("YYYY-MM-DD"));
     });
     return set;
-  }, [data, dateColumn]);
+  }, [data, activeDateField]);
 
   const filteredData = useMemo(() => {
     if (
+      disableDateFilter ||
       serverPagination ||
+      !showTableControls ||
+      (filterOnlyAfterDateChange && !isUserChangedRange) ||
+      (dateRangePlaceholders && !isUserChangedRange) ||
       showDateNavigator ||
-      !dateColumn ||
+      !activeDateField ||
       dateRange.length === 0 ||
       !dateRange[0]
     )
       return data;
     //if (!dateColumn || dateRange.length === 0 || !dateRange[0]) return data;
 
-    const { startDate, endDate } = dateRange[0];
-    const start = dayjs(startDate).startOf("day").toDate();
-    const end = dayjs(endDate).endOf("day").toDate();
-
-    return data.filter((item) => {
-      const itemDate = dayjs(item[dateColumn]);
-      if (!itemDate.isValid()) return false;
-
-      return isWithinInterval(itemDate.toDate(), { start, end });
-    });
-  }, [data, dateColumn, dateRange, serverPagination, showDateNavigator]);
+    return filterTableRows(data, { dateRange: dateRange[0], dateField: activeDateField });
+  }, [data, activeDateField, dateRange, disableDateFilter, filterOnlyAfterDateChange, serverPagination, showDateNavigator, dateRangePlaceholders, isUserChangedRange, showTableControls]);
   // }, [data, dateColumn, dateRange]);
 
   useEffect(() => {
@@ -325,7 +343,7 @@ const YearWiseTable = ({
   //   }
   // };
   const handleExportPass = () => {
-    if (agGridRef.current) {
+    if (agGridRef.current?.api) {
       agGridRef.current.api.exportDataAsCsv({
         fileName: `${tableTitle || "data"}.csv`,
         allColumns: exportAllColumns,
@@ -338,6 +356,10 @@ const YearWiseTable = ({
 
           const normalizedField = field.toLowerCase();
           if (taskExportDateTimeFormatting) {
+            if (exportFormat === "date" && /^\d{2}-\d{2}-\d{4}$/.test(String(value))) {
+              return String(value);
+            }
+
             const parsedValue = dayjs(value);
 
             if (parsedValue.isValid()) {
@@ -383,128 +405,29 @@ const YearWiseTable = ({
     }
   };
 
-  return (
-    <div className="flex flex-col gap-4">
-      {/* Header */}
-      <div className="w-full flex items-center justify-between gap-2">
-        {tableTitle ? (
-          <span className="text-title text-primary font-pmedium uppercase">
-            {tableTitle}
-          </span>
-        ) : (
-          <span />
-        )}
-
-        <div className="flex gap-2 items-center justify-end flex-nowrap ml-auto">
-          {headerActions ? headerActions : null}
-
-          {/* ✅ Show calendar only if data is not empty */}
-
-          {!hideDateControls && (
-            <Popover
-              open={open}
-              anchorEl={anchorEl}
-              onClose={handleCloseCalendar}
-              anchorOrigin={{
-                vertical: "bottom",
-                horizontal: "left",
-              }}
-            >
-              {dateRange.length > 0 && (
-                <DateRangePicker
-                  onChange={handleDateRangeChange}
-                  moveRangeOnFirstSelection={false}
-                  ranges={dateRange}
-                  direction="vertical"
-                  dayContentRenderer={(date) => {
-                    const dateStr = dayjs(date).format("YYYY-MM-DD");
-                    const hasData = validDateSet.has(dateStr);
-                    return (
-                      <div className="overflow-hidden">
-                        <div
-                          style={{
-                            backgroundColor: hasData ? "white" : "transparent",
-                            borderBottom: hasData ? "4px solid #1E3D73" : "",
-                            borderTopLeftRadius: "5px",
-                            borderTopRightRadius: "5px",
-                            height: "25px",
-                            width: "25px",
-                            fontWeight: hasData ? "bold" : "normal",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          {date.getDate()}
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-              )}
-            </Popover>
-          )}
-
-          {secondaryButtonTitle && (
-            <PrimaryButton
-              title={secondaryButtonTitle}
-              handleSubmit={handleSecondarySubmit}
-              disabled={secondaryButtonDisabled}
-            />
-          )}
-          {middleButtonTitle && (
-            <PrimaryButton
-              title={middleButtonTitle}
-              handleSubmit={handleMiddleSubmit}
-              disabled={middleButtonDisabled}
-            />
-          )}
-          {buttonTitle && (
-            <PrimaryButton
-              title={buttonTitle}
-              handleSubmit={handleSubmit}
-              disabled={buttonDisabled}
-            />
-          )}
-          {customExportTitle && handleCustomExport && (
-            <PrimaryButton
-              title={customExportTitle}
-              handleSubmit={handleCustomExport}
-              disabled={customExportDisabled}
-            />
-          )}
-          {exportData && (
-            <PrimaryButton
-              title={exportButtonTitle}
-              handleSubmit={handleExportPass}
-              padding="px-4 py-2"
-              className="shrink-0 whitespace-nowrap"
-            />
-          )}
-        </div>
-      </div>
-      {/* {dateRange.length > 0 && dateRange[0] && ( */}
-      {!hideDateControls &&
+  const dateControls = (<>
+{!hideDateControls &&
         !showDateNavigator &&
         dateRange.length > 0 &&
         dateRange[0] && (
-          <div className="flex justify-center items-center gap-2">
+          <div className={`flex w-max shrink-0 items-center justify-center ${compactToolbar ? "gap-1.5" : "gap-2"}`}>
+            {dateRangePlaceholders && dateFilterOptions.length > 1 && (
+              <TextField select size="small" label="Filter date" value={activeDateField} onChange={(event) => setSelectedDateField(event.target.value)} sx={{ minWidth: compactToolbar ? 115 : 130 }}>
+                {dateFilterOptions.map((option) => <MenuItem key={option.field} value={option.field}>{option.label}</MenuItem>)}
+              </TextField>
+            )}
             {/* Date information here */}
 
-            <div className="flex items-center gap-2  justify-center">
-              <div className="px-6 py-1 rounded-md border-primary border-[1px]">
+            <div className={`flex flex-nowrap items-center ${compactToolbar ? "gap-1.5" : "gap-2"}`}>
+              <div className={`whitespace-nowrap rounded-md border-[1px] border-primary py-1 ${compactToolbar ? "px-3" : "px-6"}`}>
                 <span className="text-gray-600 text-content font-pregular">
-                  {dateRange.length > 0 &&
-                    dateRange[0] &&
-                    dayjs(dateRange[0].startDate).format("DD MMM YYYY")}
+                  {dateRangePlaceholders && !isUserChangedRange ? "Start date" : dayjs(dateRange[0].startDate).format("DD MMM YYYY")}
                 </span>{" "}
               </div>
 
-              <div className="px-6 py-1 rounded-md border-primary border-[1px]">
+              <div className={`whitespace-nowrap rounded-md border-[1px] border-primary py-1 ${compactToolbar ? "px-3" : "px-6"}`}>
                 <span className="text-gray-600 text-content font-pregular">
-                  {dateRange.length > 0 &&
-                    dateRange[0] &&
-                    dayjs(dateRange[0].endDate).format("DD MMM YYYY")}
+                  {dateRangePlaceholders && !isUserChangedRange ? "End date" : dayjs(dateRange[0].endDate).format("DD MMM YYYY")}
                 </span>
               </div>
             </div>
@@ -516,8 +439,8 @@ const YearWiseTable = ({
             </div>
           </div>
         )}
-      {!hideDateControls && showDateNavigator && (
-        // <div className="flex justify-center items-center gap-2">
+{!hideDateControls && showDateNavigator && (
+        // <div className="flex flex-wrap items-center gap-2">
         //   <PrimaryButton title="<" handleSubmit={onPreviousDay} />
         //   <div className="px-6 py-1 rounded-md border-primary border-[1px] min-w-[170px] text-center">
         //     <span className="text-gray-600 text-content font-pregular">
@@ -526,7 +449,7 @@ const YearWiseTable = ({
         //   </div>
         //   <PrimaryButton title=">" handleSubmit={onNextDay} />
         // </div>
-        <div className="flex justify-center items-center gap-3">
+        <div className="flex w-max shrink-0 justify-center items-center gap-3">
           {/* Previous Button */}
           <button
             type="button"
@@ -596,6 +519,79 @@ const YearWiseTable = ({
           </button>
         </div>
       )}
+{!hideDateControls && (
+            <Popover
+              open={open}
+              anchorEl={anchorEl}
+              onClose={handleCloseCalendar}
+              anchorOrigin={{
+                vertical: "bottom",
+                horizontal: "left",
+              }}
+            >
+              {dateRange.length > 0 && (
+                <DateRangePicker
+                  onChange={handleDateRangeChange}
+                  moveRangeOnFirstSelection={false}
+                  ranges={dateRange}
+                  direction="vertical"
+                  dayContentRenderer={(date) => {
+                    const dateStr = dayjs(date).format("YYYY-MM-DD");
+                    const hasData = validDateSet.has(dateStr);
+                    return (
+                      <div className="overflow-hidden">
+                        <div
+                          style={{
+                            backgroundColor: hasData ? "white" : "transparent",
+                            borderBottom: hasData ? "4px solid #1E3D73" : "",
+                            borderTopLeftRadius: "5px",
+                            borderTopRightRadius: "5px",
+                            height: "25px",
+                            width: "25px",
+                            fontWeight: hasData ? "bold" : "normal",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          {date.getDate()}
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+              )}
+            </Popover>
+          )}
+  </>);
+  const operationControls = (<>
+    {secondaryButtonTitle && <PrimaryButton title={secondaryButtonTitle} handleSubmit={handleSecondarySubmit} disabled={secondaryButtonDisabled} />}
+    {middleButtonTitle && <PrimaryButton title={middleButtonTitle} handleSubmit={handleMiddleSubmit} disabled={middleButtonDisabled} />}
+  </>);
+  const exportControls = customExportTitle && handleCustomExport ? (
+            <PrimaryButton
+              title={customExportTitle}
+              handleSubmit={handleCustomExport}
+              disabled={customExportDisabled}
+            />
+          ) : exportData ? (
+            <PrimaryButton
+              title={exportButtonTitle}
+              handleSubmit={handleExportPass}
+              disabled={loading}
+              padding="px-4 py-2"
+              className="shrink-0 whitespace-nowrap"
+            />
+          ) : undefined;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Header */}
+{tableTitle && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {tableTitle && <span className="text-title text-primary font-pmedium uppercase">{tableTitle}</span>}
+        </div>
+      )}
       {/* 
       <div className="px-6 py-1 rounded-md border-green-600 border-[1px] bg-green-50 text-green-800 font-semibold">
         Total: INR {rangeTotal.toLocaleString("en-IN")}
@@ -604,8 +600,19 @@ const YearWiseTable = ({
       {/* Table */}
 
       <>
-        {showEmptyTable || finalTableData.length > 0 || (serverPagination && serverSearch) ? (
-          <AgTable
+        <AgTable
+            loading={loading}
+            toolbarDateControls={dateControls}
+            showTableControls={showTableControls}
+            toolbarActions={operationControls}
+            compactToolbar={compactToolbar}
+            exportAction={exportControls}
+            titleRightContent={titleRightContent}
+            headerActions={headerActions}
+            summaryContent={summaryContent}
+            buttonTitle={buttonTitle}
+            handleClick={handleSubmit}
+            disabled={buttonDisabled}
             key={key}
             enableCheckbox={checkbox}
             tableRef={agGridRef}
@@ -616,7 +623,8 @@ const YearWiseTable = ({
             tableHeight={tableHeight || 300}
             columns={formattedColumns}
             data={finalTableData}
-            hideFilter={filteredData.length <= 9}
+            hideFilter={hideFilter}
+            showDateControls={false}
             search={search}
             searchRowActions={
               batchButton && selectedRows.length > 0 ? (
@@ -626,13 +634,19 @@ const YearWiseTable = ({
                 />
               ) : null
             }
+            searchRowActionsPosition={batchButtonPosition}
             dateColumn={dateColumn}
             isRowSelectable={isRowSelectable}
+            showSelectedRowCount={showSelectedRowCount}
+            selectedRowCountGroupField={selectedRowCountGroupField}
+            getRowId={getRowId}
             onSelectionChange={(rows) => setSelectedRows(rows)}
             batchButton={batchButton}
             hideTitle={hideTitle}
+            hideHeaderDivider={tableTitle ? false : undefined}
             isPagination={serverPagination}
             serverPagination={serverPagination}
+            clientPagination={clientPagination}
             paginationPageSize={paginationPageSize}
             paginationPage={paginationPage}
             paginationTotal={paginationTotal}
@@ -644,14 +658,6 @@ const YearWiseTable = ({
             onSearchChange={onSearchChange}
             getRowStyle={getRowStyle}
           />
-        ) : (
-          <div
-            className="h-[60vh] flex justify-center items-center"
-            style={{ padding: "2rem", color: "#666" }}
-          >
-            No data available for the selected date range.
-          </div>
-        )}
       </>
     </div>
   );

@@ -14,6 +14,7 @@ import {
   Select,
   MenuItem,
   TextField,
+  Skeleton,
 } from "@mui/material";
 import { IoIosArrowDown } from "react-icons/io";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -35,7 +36,7 @@ const Row = ({ row, onApprove, onReject }) => {
   const fetchDepartments = async () => {
     try {
       const response = await axios.get(
-        "api/company/get-company-data?field=selectedDepartments"
+        "/api/company/get-company-data?field=selectedDepartments",
       );
       return response.data?.selectedDepartments;
     } catch (error) {
@@ -53,7 +54,7 @@ const Row = ({ row, onApprove, onReject }) => {
     if (!fetchedDepartments.length || !auth.user?.departments?.length) return;
 
     const selectedDept = fetchedDepartments.find(
-      (dept) => dept.department._id === auth.user.departments[0]._id
+      (dept) => dept.department._id === auth.user.departments[0]._id,
     );
 
     setTicketIssues(selectedDept?.ticketIssues || []);
@@ -196,12 +197,12 @@ const TicketSettingsNew = () => {
   const axios = useAxiosPrivate();
   const [department, setDepartment] = useState(auth.user.departments[0]._id);
 
-  const { data: ticketsData = [], ticketsDataIsLoading } = useQuery({
+  const { data: ticketsData = [], isLoading: ticketsDataIsLoading } = useQuery({
     queryKey: ["other-tickets"],
     queryFn: async () => {
       try {
         const response = await axios.get(
-          `/api/tickets/other-tickets/${department}`
+          `/api/tickets/other-tickets/${department}`,
         );
 
         return response.data;
@@ -229,7 +230,7 @@ const TicketSettingsNew = () => {
   const rejectTicketMutation = useMutation({
     mutationFn: async (ticketId) => {
       const res = await axios.delete(
-        `/api/tickets/reject-ticket-issue/${ticketId}`
+        `/api/tickets/reject-ticket-issue/${ticketId}`,
       );
       return res.data;
     },
@@ -282,19 +283,29 @@ const TicketSettingsNew = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {ticketsData.map((row, index) => (
-                <Row
-                  key={index}
-                  row={{
-                    ...row,
-                    srNo: index + 1,
-                    department,
-                    description: row.description,
-                  }}
-                  onApprove={approveTicketMutation.mutate}
-                  onReject={rejectTicketMutation.mutate}
-                />
-              ))}
+              {ticketsDataIsLoading
+                ? Array.from({ length: 5 }).map((_, index) => (
+                    <TableRow key={`loading-${index}`}>
+                      {Array.from({ length: 7 }).map((__, cellIndex) => (
+                        <TableCell key={cellIndex} align="center">
+                          <Skeleton variant="text" />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                : ticketsData.map((row, index) => (
+                    <Row
+                      key={index}
+                      row={{
+                        ...row,
+                        srNo: index + 1,
+                        department,
+                        description: row.description,
+                      }}
+                      onApprove={approveTicketMutation.mutate}
+                      onReject={rejectTicketMutation.mutate}
+                    />
+                  ))}
             </TableBody>
           </Table>
         </TableContainer>

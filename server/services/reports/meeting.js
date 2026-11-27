@@ -11,6 +11,12 @@ const CoworkingClient = require("../../models/sales/CoworkingClient");
 const CoworkingMember = require("../../models/sales/CoworkingMembers");
 const Visitor = require("../../models/visitor/Visitor");
 const { getPagination } = require("../../utils/pagination");
+const { getMeetingDepartments } = require("../../utils/meetingDepartments");
+const { getMeetingDurationHours } = require("../../utils/meetingSlots");
+
+const meetingDuration = (meeting) => meeting.bookingSlots?.length
+  ? `${Math.round(getMeetingDurationHours(meeting) * 60)}min`
+  : formatDuration(meeting.startTime, getEffectiveEndTime(meeting));
 
 const formatPersonName = (person) =>
   [person?.firstName, person?.lastName].filter(Boolean).join(" ");
@@ -374,6 +380,7 @@ const fetchMeetingReportService = async ({
   isReport = false,
   type,
   completed,
+  calendar = false,
   includeTotal = false,
   includeReviews = false,
   page,
@@ -456,11 +463,22 @@ const fetchMeetingReportService = async ({
     const userDepartments = foundUser?.departments?.length
       ? foundUser.departments
       : departments;
-    const canViewAllMeetings = (userDepartments || []).some((department) =>
-      ["Administration", "Top Management", "Finance"].includes(
-        department?.name,
-      ),
+    const hasTopManagementRole = (roles || []).some((role) =>
+      String(role?.roleTitle || role)
+        .trim()
+        .toLowerCase()
+        .includes("top management"),
     );
+    const isSalesExternalMeetingClientView =
+      searchContext === "sales-external-meeting-clients";
+    const canViewAllMeetings =
+      (userDepartments || []).some((department) =>
+        ["Administration", "Top Management", "Finance"].includes(
+          department?.name,
+        ),
+      ) ||
+      (calendar && hasTopManagementRole) ||
+      isSalesExternalMeetingClientView;
 
     if (!canViewAllMeetings && !currentUserId) {
       total = 0;
@@ -474,13 +492,27 @@ const fetchMeetingReportService = async ({
       .trim()
       .toLowerCase();
     const shouldHideCompleted = normalizedCompletedFilter === "false";
+    const shouldIncludeCompleted = normalizedCompletedFilter === "true";
+    const shouldIncludeUnpaidCompleted =
+      normalizedCompletedFilter === "include-unpaid-completed";
     const searchConditions = await buildMeetingSearchConditions({
       company,
       search,
       searchContext,
     });
-    const calendarVisibleStatusQuery =
-      includeTotal && !shouldPaginate
+    const calendarVisibleStatusQuery = calendar
+      ? {
+          status: {
+            $in: [
+              "Upcoming",
+              "Ongoing",
+              "Completed",
+              "Extended",
+              "Cancelled",
+            ],
+          },
+        }
+      : includeTotal && !shouldPaginate
         ? {
             status: {
               $in: ["Upcoming", "Completed"],
@@ -490,7 +522,6 @@ const fetchMeetingReportService = async ({
 
     const meetingQuery = {
       company,
-      ...(dateFilter?.startDate && { startDate: dateFilter.startDate }),
       ...(["internal", "external"].includes(meetingTypeFilter) && {
         meetingType:
           meetingTypeFilter.charAt(0).toUpperCase() +
@@ -500,9 +531,26 @@ const fetchMeetingReportService = async ({
       ...(shouldHideCompleted && {
         status: { $nin: ["Completed", "Cancelled"] },
       }),
-      ...(searchConditions.length && {
-        $and: [{ $or: searchConditions }],
+      ...(shouldIncludeCompleted && {
+        status: { $ne: "Cancelled" },
       }),
+      ...(shouldIncludeUnpaidCompleted && {
+        status: { $ne: "Cancelled" },
+      }),
+      ...((dateFilter?.startDate || searchConditions.length || shouldIncludeUnpaidCompleted) && { $and: [
+        ...(shouldIncludeUnpaidCompleted ? [{ $or: [
+          { status: { $ne: "Completed" } },
+          { paymentStatus: { $ne: true } },
+        ] }] : []),
+        ...(dateFilter?.startDate ? [{ $or: [
+          { startDate: dateFilter.startDate },
+          { bookingSlots: { $elemMatch: {
+            ...(dateFilter.startDate.$lt || dateFilter.startDate.$lte ? { startTime: { $lt: dateFilter.startDate.$lt || dateFilter.startDate.$lte } } : {}),
+            ...(dateFilter.startDate.$gte ? { endTime: { $gt: dateFilter.startDate.$gte } } : {}),
+          } } },
+        ] }] : []),
+        ...(searchConditions.length ? [{ $or: searchConditions }] : []),
+      ] }),
       ...(!canViewAllMeetings &&
         currentUserId && {
           $or: [
@@ -529,7 +577,7 @@ const fetchMeetingReportService = async ({
 
     let meetingsQuery = Meeting.find(meetingQuery)
       .select(
-        "bookedBy clientBookedBy externalBookedBy receptionist bookedRoom startDate endDate startTime endTime extendTime meetingType credits creditsUsed paymentBaseAmount paymentGstAmount paymentAmount paymentStatus paymentMode paymentProof paymentVerification internalParticipants clientParticipants externalParticipants agenda subject status client externalClient company housekeepingChecklist houeskeepingStatus discountAmount extend",
+        "bookedBy clientBookedBy externalBookedBy receptionist bookedRoom startDate endDate startTime endTime extendTime bookingPeriod bookingSlots completedAt completedBy meetingType credits creditsUsed paymentBaseAmount paymentGstAmount paymentAmount paymentStatus paymentMode paymentProof paymentVerification internalParticipants clientParticipants externalParticipants agenda subject reason status client externalClient company housekeepingChecklist houeskeepingStatus discountAmount extend",
       )
       .populate({ path: "company", select: "meetingCreditBalance" })
       .populate({
@@ -555,6 +603,7 @@ const fetchMeetingReportService = async ({
         },
         { path: "clientBookedBy", select: "employeeName email" },
         { path: "externalBookedBy", select: "firstName middleName lastName" },
+        { path: "completedBy", select: "firstName middleName lastName" },
         {
           path: "receptionist",
           select: "firstName lastName departments",
@@ -652,7 +701,7 @@ const fetchMeetingReportService = async ({
           ? formatPersonName(meeting.receptionist)
           : "N/A",
         clientBookedBy: meeting.clientBookedBy,
-        department: meeting?.bookedBy?.departments,
+        department: getMeetingDepartments(meeting),
         roomName: meeting.bookedRoom?.name,
         bookedBy:
           meeting.bookedBy ||
@@ -671,7 +720,8 @@ const fetchMeetingReportService = async ({
             ? null
             : "BIZNest",
         externalClient: meeting.externalClient
-          ? meeting.externalClient.registeredClientCompany
+          ? meeting.externalClient.registeredClientCompany ||
+            meeting.externalClient.visitorCompany
           : null,
         paymentAmount: meeting.paymentAmount ?? null,
         paymentBaseAmount: meeting.paymentBaseAmount ?? null,
@@ -685,12 +735,15 @@ const fetchMeetingReportService = async ({
         endDate: meeting.endDate,
         startTime: meeting.startTime,
         endTime: meeting.endTime,
+        bookingPeriod: meeting.bookingPeriod || "Day",
+        bookingSlots: meeting.bookingSlots || [],
         extendTime: meeting.extendTime,
+        completedAt: meeting.completedAt || null,
+        completedBy: formatPersonName(meeting.completedBy) || null,
+        creditsUsed: meeting.creditsUsed ?? 0,
+        reason: meeting.reason || "",
         credits: meeting.credits,
-        duration: formatDuration(
-          meeting.startTime,
-          getEffectiveEndTime(meeting),
-        ),
+        duration: meetingDuration(meeting),
         meetingStatus: meeting.status,
         action: meeting.extend,
         agenda: meeting.agenda,
@@ -721,7 +774,8 @@ const fetchMeetingReportService = async ({
         const client = meeting.client
           ? meeting?.client?.clientName
           : meeting?.externalClient
-            ? meeting?.externalClient?.registeredClientCompany
+            ? meeting?.externalClient?.registeredClientCompany ||
+              meeting?.externalClient?.visitorCompany
             : meeting.meetingType === "Internal"
               ? "BIZ Nest"
               : null;
@@ -738,13 +792,15 @@ const fetchMeetingReportService = async ({
           agenda: meeting.agenda,
           startDate: meeting.startDate,
           endDate: meeting.endDate,
-          duration: formatDuration(meeting.startTime, effectiveEndTime),
+          duration: meetingDuration(meeting),
           startTime: meeting.startTime,
           endTime: effectiveEndTime,
+          bookingPeriod: meeting.bookingPeriod || "Day",
+          bookingSlots: meeting.bookingSlots || [],
           meetingType: meeting.meetingType,
           housekeepingStatus: meeting.houeskeepingStatus,
           ...(meetingTypeFilter === "internal" && {
-            department: (meeting?.bookedBy?.departments || [])
+            department: getMeetingDepartments(meeting)
               .map((dept) => dept?.name)
               .filter(Boolean)
               .join(", "),

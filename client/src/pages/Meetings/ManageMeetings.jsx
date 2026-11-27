@@ -13,8 +13,8 @@ import {
   IconButton,
   AvatarGroup,
   Avatar,
-  CircularProgress,
   Autocomplete,
+  CircularProgress,
 } from "@mui/material";
 import AgTable from "../../components/AgTable";
 import useAxiosPrivate from "../../hooks/useAxiosPrivate";
@@ -24,9 +24,13 @@ import PrimaryButton from "../../components/PrimaryButton";
 import ThreeDotMenu from "../../components/ThreeDotMenu";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import DetalisFormatted from "../../components/DetalisFormatted";
+import MeetingTimeDetails from "../../components/MeetingTimeDetails";
+import { formatMeetingDateRange } from "../../utils/formatMeetingDateRange";
 import { Controller, useForm } from "react-hook-form";
 import humanDate from "../../utils/humanDateForamt";
 import humanTime from "../../utils/humanTime";
+import { getMeetingDepartmentLabel } from "../../utils/meetingDepartment";
+import { getMeetingDisplayStatus } from "../../utils/meetingStatus";
 import { DatePicker, TimePicker } from "@mui/x-date-pickers";
 import dayjs from "dayjs";
 import PageFrame from "../../components/Pages/PageFrame";
@@ -38,6 +42,20 @@ import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
 } from "../../constants/pagination";
+
+const defaultChecklist = [
+  { name: "Desk is cleaned", checked: false },
+  { name: "Chairs are clean and neatly arranged", checked: false },
+  { name: "AC is cooling", checked: false },
+  {
+    name: "TV, HDMI cable, LAN cable are available and active",
+    checked: false,
+  },
+  { name: "TV & AC remotes in place", checked: false },
+  { name: "Air freshener sprayed", checked: false },
+  { name: "Water bottle & glass placed", checked: false },
+  { name: "Tissue placed on the table", checked: false },
+];
 
 const ManageMeetings = ({ financeView = false }) => {
   const axios = useAxiosPrivate();
@@ -144,6 +162,7 @@ const ManageMeetings = ({ financeView = false }) => {
     Upcoming: { bg: "#E3F2FD", text: "#1565C0" }, // Light Blue
     Ongoing: { bg: "#FFF3E0", text: "#E65100" }, // Light Orange
     Completed: { bg: "#E8F5E9", text: "#1B5E20" }, // Light Green
+    Extended: { bg: "#EDE9FE", text: "#6D28D9" }, // Light Purple
     Cancelled: { bg: "#FFEBEE", text: "#B71C1C" }, // Light Red
     Available: { bg: "#E3F2FD", text: "#0D47A1" },
     Occupied: { bg: "#ECEFF1", text: "#37474F" },
@@ -152,19 +171,6 @@ const ManageMeetings = ({ financeView = false }) => {
     "In Progress": { bg: "#FBE9E7", text: "#BF360C" },
   };
 
-  const defaultChecklist = [
-    { name: "Desk is cleaned", checked: false },
-    { name: "Chairs are clean and neatly arranged", checked: false },
-    { name: "AC is cooling", checked: false },
-    {
-      name: "TV, HDMI cable, LAN cable are available and active",
-      checked: false,
-    },
-    { name: "TV & AC remotes in place", checked: false },
-    { name: "Air freshener sprayed", checked: false },
-    { name: "Water bottle & glass placed", checked: false },
-    { name: "Tissue placed on the table", checked: false },
-  ];
   // const meetings = useSelector((state) => state.meetings?.data);
 
   useEffect(() => {
@@ -194,13 +200,39 @@ const ManageMeetings = ({ financeView = false }) => {
         return response.data;
       },
     });
+
+  const selectedMeetingClientId = useMemo(() => {
+    if (selectedMeeting?.clientId) return selectedMeeting.clientId;
+
+    const meetingClientName = String(selectedMeeting?.client || "")
+      .trim()
+      .toLowerCase();
+
+    if (!meetingClientName) return null;
+
+    const matchingClient = clientDetails.find((client) =>
+      [client?.clientName, client?.clientInvoiceName, client?.brandName].some(
+        (name) => String(name || "").trim().toLowerCase() === meetingClientName,
+      ),
+    );
+
+    return matchingClient?._id || null;
+  }, [clientDetails, selectedMeeting?.client, selectedMeeting?.clientId]);
+
   // console.log("clientDetails", clientDetails);
   const { data: clientEmployees = [], isLoading: isClientEmployeesLoading } =
     useQuery({
-      queryKey: ["client-participants"],
+      queryKey: ["client-participants", selectedMeetingClientId],
+      enabled: Boolean(selectedMeetingClientId),
       queryFn: async () => {
-        const response = await axios.get("/api/sales/co-working-clients");
-        return response.data.flatMap((item) => item.members);
+        const response = await axios.get(
+          "/api/sales/co-working-client-members",
+          {
+            params: { clientId: selectedMeetingClientId, active: true },
+          },
+        );
+
+        return Array.isArray(response.data) ? response.data : [];
       },
     });
   //-------------------------------API-------------------------------//
@@ -328,7 +360,7 @@ const ManageMeetings = ({ financeView = false }) => {
       setEditValue("internalParticipants", formattedInternal);
       setEditValue("clientParticipants", formattedExternal);
     }
-  }, [selectedMeeting]);
+  }, [selectedMeeting, setEditValue]);
 
   //-----------------------------Form--------------------------------//
 
@@ -425,9 +457,15 @@ const ManageMeetings = ({ financeView = false }) => {
     date: meeting.date,
     bookedBy: meeting.bookedBy
       ? `${meeting.bookedBy.firstName} ${meeting.bookedBy.lastName}`
-      : meeting.clientBookedBy?.employeeName || "Unknown",
+      : meeting.externalBookedBy
+        ? typeof meeting.externalBookedBy === "string"
+          ? meeting.externalBookedBy
+          : `${meeting.externalBookedBy.firstName ?? ""} ${meeting.externalBookedBy.lastName ?? ""}`.trim()
+        : meeting.clientBookedBy?.employeeName || "Unknown",
     bookedById: meeting.bookedBy ? meeting.bookedBy._id : "",
+    displayMeetingStatus: getMeetingDisplayStatus(meeting),
     startTime: meeting.startTime,
+    scheduledEndTime: meeting.endTime,
     endTime:
       meeting.extendTime > meeting.endTime
         ? meeting.extendTime
@@ -437,16 +475,16 @@ const ManageMeetings = ({ financeView = false }) => {
     company: meeting.client || "",
     clientBookedBy: meeting.clientBookedBy || "",
     building: meeting.location?.building?.buildingName || "",
-    department: Array.isArray(meeting.department)
-      ? meeting.department
-          .map((dept) => dept?.name)
-          .filter(Boolean)
-          .join(", ")
-      : "Unknown",
+    department: getMeetingDepartmentLabel(meeting),
     // meetingCreditBalance: clientDetails.find((c) => c.clientName === meeting.client)?.meetingCreditBalance.toFixed(2) || "0.00",
   }));
 
   const getDisplayDuration = (meeting) => {
+    if (meeting?.bookingSlots?.length) {
+      const minutes = meeting.bookingSlots.reduce((total, slot) =>
+        total + dayjs(slot.endTime).diff(dayjs(slot.startTime), "minute"), 0);
+      return `${minutes}min`;
+    }
     const startTime = meeting?.startTime;
     const endTime = meeting?.endTime;
 
@@ -463,6 +501,7 @@ const ManageMeetings = ({ financeView = false }) => {
 
   const canEditMeeting = (meeting) => {
     if (!meeting) return false;
+    if (meeting.bookingSlots?.length > 1) return false;
     if (
       meeting.meetingStatus === "Cancelled" ||
       meeting.meetingStatus === "Completed"
@@ -775,7 +814,7 @@ const ManageMeetings = ({ financeView = false }) => {
     //   cellRenderer: (params) => humanTime(params.value) || "-",
     // },
     {
-      field: "meetingStatus",
+      field: "displayMeetingStatus",
       headerName: "Meeting Status",
       sort: "desc",
       cellRenderer: (params) => (
@@ -848,38 +887,46 @@ const ManageMeetings = ({ financeView = false }) => {
         const isCompleted = status === "Completed";
         const isHousekeepingPending = housekeepingStatus === "Pending";
         const isHousekeepingCompleted = housekeepingStatus === "Completed";
+        const meetingStartTime = dayjs(params.data.startTime);
+        const hasReachedStartTime =
+          meetingStartTime.isValid() && !currentTime.isBefore(meetingStartTime);
         const isEditAllowed = canEditMeeting(params.data);
+        const isMonthBooking = params.data.bookingSlots?.length > 1;
+        const lastSlotEnd = isMonthBooking ? dayjs(params.data.bookingSlots.at(-1).endTime) : null;
+        const editMenuItem = {
+          label: "Edit",
+          onClick: () => handleEditMeeting("edit", params.data),
+        };
 
-        const menuItems = [
-          !isOngoing &&
-            !isHousekeepingCompleted && {
-              label: "Update Checklist",
-              onClick: () =>
-                handleOpenChecklistModal("update", params.data._id),
-            },
-          isEditAllowed && {
-            label: "Edit",
-            onClick: () => handleEditMeeting("edit", params.data),
-          },
-          !isOngoing &&
-            !isHousekeepingPending && {
-              label: "Mark As Ongoing",
-              onClick: () => handleOngoing("ongoing", params.data._id),
-            },
-          !isUpcoming && {
-            label: "Mark As Completed",
-            onClick: () => handleCompleted("complete", params.data._id),
-          },
-          !isUpcoming && {
-            label: "Extend Meeting",
-            onClick: () => handleExtendMeetingModal("extend", params.data),
-          },
-          // !isCancelled && {
-          isUpcoming && {
-            label: "Cancel",
-            onClick: () => handleSelectedMeeting("cancel", params.data),
-          },
-        ].filter(Boolean);
+        const menuItems = isCompleted
+          ? (isMonthBooking ? [] : [editMenuItem])
+          : [
+              !isOngoing &&
+                !isHousekeepingCompleted && {
+                  label: "Update Checklist",
+                  onClick: () =>
+                    handleOpenChecklistModal("update", params.data._id),
+                },
+              isEditAllowed && editMenuItem,
+              !isOngoing &&
+                hasReachedStartTime &&
+                !isHousekeepingPending && {
+                  label: "Mark As Ongoing",
+                  onClick: () => handleOngoing("ongoing", params.data._id),
+                },
+              !isUpcoming && (!isMonthBooking || currentTime.isAfter(lastSlotEnd)) && {
+                label: "Mark As Completed",
+                onClick: () => handleCompleted("complete", params.data._id),
+              },
+              !isUpcoming && !isMonthBooking && {
+                label: "Extend Meeting",
+                onClick: () => handleExtendMeetingModal("extend", params.data),
+              },
+              isUpcoming && !isMonthBooking && {
+                label: "Cancel",
+                onClick: () => handleSelectedMeeting("cancel", params.data),
+              },
+            ].filter(Boolean);
 
         return (
           <div className="flex gap-2 items-center">
@@ -892,7 +939,7 @@ const ManageMeetings = ({ financeView = false }) => {
               </span>
             </div>
 
-            {!isCancelled && !isFinance && (
+            {!financeView && !isFinance && !isCancelled && menuItems.length > 0 && (
               <ThreeDotMenu menuItems={menuItems} />
             )}
           </div>
@@ -902,18 +949,17 @@ const ManageMeetings = ({ financeView = false }) => {
   ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageFrame>
-        {isMeetingsLoading && meetings.length === 0 ? (
-          <CircularProgress />
-        ) : (
-          <YearWiseTable
+    <div className="flex min-w-0 w-full max-w-full flex-col gap-4">
+      <PageFrame className="min-w-0 w-full max-w-full">
+        <div className="min-w-0 w-full max-w-full overflow-x-auto">
+        <YearWiseTable
             search
             dateColumn={"date"}
             initialDateRange={initialMeetingDateRange}
             onDateFilterChange={handleMeetingDateFilterChange}
             tableTitle={"Manage Meetings"}
             data={transformedMeetings || []}
+            loading={isMeetingsLoading && meetings.length === 0}
             columns={columns}
             serverPagination
             pageSizeOptions={PAGE_SIZE_OPTIONS}
@@ -934,7 +980,7 @@ const ManageMeetings = ({ financeView = false }) => {
             searchValue={meetingSearch}
             onSearchChange={handleMeetingSearchChange}
           />
-        )}
+        </div>
       </PageFrame>
 
       {/* Checklist Modal */}
@@ -1074,20 +1120,19 @@ const ManageMeetings = ({ financeView = false }) => {
               title="Agenda"
               detail={selectedMeeting.agenda || "N/A"}
             />
-            <DetalisFormatted title="Date" detail={selectedMeeting?.date} />
-            <DetalisFormatted
-              title="Time"
-              detail={`${humanTime(selectedMeeting.startTime)} - ${humanTime(
-                selectedMeeting.endTime,
-              )}`}
-            />
-            <DetalisFormatted
-              title="Duration"
-              detail={getDisplayDuration(selectedMeeting)}
+            <DetalisFormatted title="Date" detail={formatMeetingDateRange(selectedMeeting)} />
+            <MeetingTimeDetails
+              startTime={selectedMeeting.startTime}
+              endTime={
+                selectedMeeting.scheduledEndTime || selectedMeeting.endTime
+              }
+              extendTime={selectedMeeting.extendTime}
+              duration={getDisplayDuration(selectedMeeting)}
+              bookingSlots={selectedMeeting?.bookingSlots}
             />
             <DetalisFormatted
               title="Status"
-              detail={selectedMeeting.meetingStatus || "N/A"}
+              detail={selectedMeeting.displayMeetingStatus || "N/A"}
             />
             <DetalisFormatted
               title="Type"
@@ -1572,23 +1617,32 @@ const ManageMeetings = ({ financeView = false }) => {
                     control={editControl}
                     render={({ field }) => {
                       const selectedExternalIds =
-                        field.value?.map((p) => p._id) || [];
+                        field.value?.map((p) => String(p._id)) || [];
 
                       const bookedByEmployeeName =
                         selectedMeeting?.clientBookedBy?.employeeName;
 
                       // Find the booking employee from clientEmployees
                       const bookedByEmployee = clientEmployees.find(
-                        (emp) => emp.employeeName === bookedByEmployeeName,
+                        (emp) =>
+                          String(emp._id) ===
+                            String(selectedMeeting?.clientBookedBy?._id) ||
+                          emp.employeeName === bookedByEmployeeName,
                       );
-                      const bookedByCompanyId = bookedByEmployee?.client?._id;
+                      const bookedByCompanyId =
+                        selectedMeeting?.clientBookedBy?.client?._id ||
+                        bookedByEmployee?.clientId ||
+                        bookedByEmployee?.client?._id ||
+                        selectedMeetingClientId;
 
                       // Filter members of the same company, excluding the person who booked
                       const companyMembers = clientEmployees.filter(
                         (emp) =>
-                          emp.client?._id === bookedByCompanyId &&
-                          emp.employeeName !== bookedByEmployeeName &&
-                          !selectedExternalIds.includes(emp._id),
+                          String(emp.clientId || emp.client?._id) ===
+                            String(bookedByCompanyId) &&
+                          String(emp._id) !==
+                            String(selectedMeeting?.clientBookedBy?._id) &&
+                          !selectedExternalIds.includes(String(emp._id)),
                       );
                       const mergedExternalOptions = [
                         ...field.value,
@@ -1600,7 +1654,12 @@ const ManageMeetings = ({ financeView = false }) => {
                           {...field}
                           multiple
                           options={mergedExternalOptions}
-                          getOptionLabel={(option) => `${option.employeeName}`}
+                          getOptionLabel={(option) =>
+                            option?.employeeName ||
+                            option?.name ||
+                            option?.email ||
+                            ""
+                          }
                           value={field.value || []}
                           onChange={(_, newValue) => field.onChange(newValue)}
                           isOptionEqualToValue={(option, value) =>

@@ -62,7 +62,7 @@ const SupportTickets = ({
 
   // Fetch Supported Tickets
   const { data: supportedTickets = [], isLoading } = useQuery({
-    queryKey: ["supported-tickets"],
+    queryKey: ["supported-tickets", departmentId],
     queryFn: async () => {
       try {
         const response = await axios.get(
@@ -74,6 +74,9 @@ const SupportTickets = ({
         console.error(error);
       }
     },
+    enabled: Boolean(departmentId),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const handleOpenAssignModal = (ticketId) => {
     setSelectedTicketId(ticketId);
@@ -187,6 +190,7 @@ const SupportTickets = ({
 
             closedBy,
             supportRequestedBy,
+            supportRequestedAtRaw: ticket?.createdAt || null,
             supportRequestedAt: ticket?.createdAt
               ? `${humanDate(ticket?.createdAt)}, ${humanTime(
                   ticket?.createdAt,
@@ -304,8 +308,9 @@ const SupportTickets = ({
   };
 
   const { data: subOrdinates = [], isPending: isSubOrdinates } = useQuery({
-    queryKey: ["sub-ordinates"],
+    queryKey: ["sub-ordinates", departmentId],
     queryFn: fetchSubOrdinates,
+    enabled: Boolean(departmentId),
   });
 
   const { control, handleSubmit, reset } = useForm({
@@ -356,7 +361,7 @@ const SupportTickets = ({
     queryKey: ["departments"],
     queryFn: async () => {
       try {
-        const response = await axios.get("api/departments/get-departments");
+        const response = await axios.get("/api/departments/get-departments");
         return response.data;
       } catch (error) {
         console.error("Error fetching data:", error);
@@ -535,7 +540,7 @@ const SupportTickets = ({
               <MdOutlineRemoveRedEye />
             </div>
             {/* <ThreeDotMenu rowId={params.data.id} menuItems={conditionalItems} /> */}
-             {canViewActionMenu ? (
+            {canViewActionMenu ? (
               <ThreeDotMenu
                 rowId={params.data.id}
                 menuItems={conditionalItems}
@@ -558,6 +563,8 @@ const SupportTickets = ({
       <div className="w-full">
         {!isClosingTicket ? (
           <AgTable
+            loading={isLoading}
+            dateColumn="supportRequestedAt"
             key={rows.length}
             data={rows}
             columns={recievedTicketsColumns}
@@ -758,7 +765,7 @@ const SupportTickets = ({
               </div>
             ) : (
               <DetalisFormatted
-                title="Assigned To"
+                title="Assigned At"
                 detail={selectedTicket?.assignedAt || ""}
               />
             )}
@@ -783,6 +790,18 @@ const SupportTickets = ({
               title="Closed At"
               detail={selectedTicket?.closedAt || ""}
             />
+            {selectedTicket?.ticket?.closingRemark && (
+              <DetalisFormatted
+                title="Closing Remark"
+                detail={selectedTicket.ticket.closingRemark}
+              />
+            )}
+            {selectedTicket?.ticket?.closingCategories?.length > 0 && (
+              <DetalisFormatted
+                title="Categories"
+                detail={selectedTicket.ticket.closingCategories.join(", ")}
+              />
+            )}
           </div>
         )}
       </MuiModal>
@@ -790,10 +809,10 @@ const SupportTickets = ({
       <MuiModal
         open={closeModal}
         // onClose={() => setCloseModal(false)}
-          onClose={() => {
+        onClose={() => {
           resetCloseForm();
           setCloseModal(false);
-        }}  
+        }}
         title="Close Ticket"
       >
         <form
@@ -804,7 +823,7 @@ const SupportTickets = ({
           //   }),
           // )}
           // className="grid grid-cols-1 gap-4"
-           onSubmit={handleCloseSubmit((data) =>
+          onSubmit={handleCloseSubmit((data) =>
             closeTicket({ ticketId: closingTicketId, ...data }),
           )}
           className="grid grid-cols-1 gap-5"
@@ -855,7 +874,7 @@ const SupportTickets = ({
                 {...field}
                 label="Closing Remark"
                 fullWidth
-               // size="small"
+                // size="small"
                 multiline
                 rows={4}
                 error={!!closeErrors.closingRemark}

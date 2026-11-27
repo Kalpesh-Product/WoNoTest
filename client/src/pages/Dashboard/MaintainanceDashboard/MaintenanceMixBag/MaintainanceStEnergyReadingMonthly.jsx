@@ -4,6 +4,7 @@ import { Chip, IconButton, Modal, TextField } from "@mui/material";
 import dayjs from "dayjs";
 import { AnimatePresence, motion } from "motion/react";
 import Chart from "react-apexcharts";
+import SalesDashboardChartSkeleton from "../../SalesDashboard/SalesDashboardChartSkeleton";
 import { IoMdClose } from "react-icons/io";
 import { MdNavigateBefore, MdNavigateNext } from "react-icons/md";
 import { FaEye } from "react-icons/fa";
@@ -33,7 +34,10 @@ const formatDateTime = (value) =>
   value ? dayjs(value).format("DD-MM-YYYY, hh:mm A") : "-";
 
 const formatAmount = (value) =>
-  `INR ${Number(value || 0).toLocaleString("en-IN")}`;
+  `INR ${Math.round(Number(value || 0)).toLocaleString("en-IN")}`;
+
+const formatWholeNumber = (value) =>
+  Math.round(Number(value || 0)).toLocaleString("en-IN");
 
 const getTodayDateKey = () => dayjs().format("YYYY-MM-DD");
 const normalizeMonthlyRows = (rows = []) =>
@@ -262,6 +266,8 @@ const MaintainanceStEnergyReadingMonthly = () => {
   const [todayDateKey, setTodayDateKey] = useState(getTodayDateKey);
   const [records, setRecords] = useState([]);
   const [graphRecords, setGraphRecords] = useState([]);
+  const [isRecordsLoading, setIsRecordsLoading] = useState(true);
+  const [isGraphLoading, setIsGraphLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [modalMode, setModalMode] = useState("add");
@@ -398,7 +404,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
           colors: ["#111827", "#111827"],
         },
         formatter: (value) =>
-          Number(value || 0) > 0 ? Number(value).toLocaleString("en-IN") : "",
+          Number(value || 0) > 0 ? formatWholeNumber(value) : "",
       },
       stroke: {
         show: true,
@@ -477,12 +483,12 @@ const MaintainanceStEnergyReadingMonthly = () => {
           text: "Consumption & Bill Amount",
         },
         labels: {
-          formatter: (value) => Number(value || 0).toLocaleString("en-IN"),
+          formatter: formatWholeNumber,
         },
       },
       tooltip: {
         y: {
-          formatter: (value) => Number(value || 0).toLocaleString("en-IN"),
+          formatter: formatWholeNumber,
         },
       },
       noData: {
@@ -534,6 +540,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
 
   useEffect(() => {
     let active = true;
+    setIsRecordsLoading(true);
     const loadMonthlyBills = () => {
       axiosPrivate
         .get(ST_ENERGY_MONTHLY_GET_API, { params: { date: monthBillDate } })
@@ -552,13 +559,14 @@ const MaintainanceStEnergyReadingMonthly = () => {
               error.response?.data?.message || "Unable to load ST monthly bills",
             );
           }
-        });
+        })
+        .finally(() => { if (active) setIsRecordsLoading(false); });
     };
 
     loadMonthlyBills();
     const shouldPollCurrentMonth = selectedMonthKey === currentMonthKey;
     const timer = shouldPollCurrentMonth
-      ? setInterval(loadMonthlyBills, 30000)
+      ? setInterval(loadMonthlyBills, 5 * 60 * 1000)
       : null;
 
     return () => {
@@ -577,6 +585,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
 
   useEffect(() => {
     let active = true;
+    setIsGraphLoading(true);
     const loadGraphMonthlyBills = () => {
       axiosPrivate
         .get(ST_ENERGY_MONTHLY_GET_API, {
@@ -594,13 +603,14 @@ const MaintainanceStEnergyReadingMonthly = () => {
                 "Unable to load ST graph monthly bills",
             );
           }
-        });
+        })
+        .finally(() => { if (active) setIsGraphLoading(false); });
     };
 
     loadGraphMonthlyBills();
     const shouldPollCurrentMonth = graphSelectedMonthKey === currentMonthKey;
     const timer = shouldPollCurrentMonth
-      ? setInterval(loadGraphMonthlyBills, 30000)
+      ? setInterval(loadGraphMonthlyBills, 5 * 60 * 1000)
       : null;
 
     return () => {
@@ -813,15 +823,14 @@ const MaintainanceStEnergyReadingMonthly = () => {
       headerName: "Total Consumption (KWH)",
       flex: 1,
       minWidth: 180,
-      valueFormatter: (params) => Number(params.value || 0).toLocaleString("en-IN"),
+      valueFormatter: (params) => formatWholeNumber(params.value),
     },
     {
       field: "totalBillAmount",
       headerName: "Total Bill Amount",
       flex: 1,
       minWidth: 170,
-      valueFormatter: (params) =>
-        Number(params.value || 0).toLocaleString("en-IN"),
+      valueFormatter: (params) => formatWholeNumber(params.value),
     },
     { field: "addedBy", headerName: "Added By", flex: 1, minWidth: 180 },
     {
@@ -898,9 +907,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
           headerRightContent={
             <>
               <Chip
-                label={`CONSUMPTION : ${Number(totalConsumption).toLocaleString(
-                  "en-IN",
-                )}`}
+                label={`CONSUMPTION : ${formatWholeNumber(totalConsumption)}`}
                 sx={{
                   backgroundColor: "#dfe8ff",
                   color: "#1f3f7a",
@@ -938,12 +945,12 @@ const MaintainanceStEnergyReadingMonthly = () => {
           }
           >
           <div className="flex flex-col gap-4">
-            <Chart
+            {isGraphLoading ? <SalesDashboardChartSkeleton title="Sunteck Building Energy Consumption" height={450} /> : <Chart
               options={chartOptions}
               series={chartSeries}
               type="bar"
               height={450}
-            />
+            />}
 
             <div className="flex items-center justify-center gap-2 pb-1">
               <button
@@ -979,6 +986,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
         <PageFrame>
           <div className="flex flex-col gap-5">
             <YearWiseTable
+              loading={isRecordsLoading}
               data={records}
               columns={columns}
               tableTitle="Sunteck Building - Energy Consumption Bill"
@@ -1007,7 +1015,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
                 </div>
               }
               exportData
-              hideFilter
+              hideFilter={false}
               taskExportDateTimeFormatting
             />
           </div>
@@ -1094,7 +1102,7 @@ const MaintainanceStEnergyReadingMonthly = () => {
                         <TextField
                           size="small"
                           fullWidth
-                          value={row.totalConsumption}
+                          value={formatWholeNumber(row.totalConsumption)}
                           disabled
                           error={Boolean(billErrors[index]?.totalConsumption)}
                           helperText={billErrors[index]?.totalConsumption}
@@ -1204,7 +1212,12 @@ const MaintainanceStEnergyReadingMonthly = () => {
                 size="small"
                 fullWidth
                 disabled
-                value={selectedRecord?.totalConsumption ?? "-"}
+                value={
+                  selectedRecord?.totalConsumption === null ||
+                  selectedRecord?.totalConsumption === undefined
+                    ? "-"
+                    : formatWholeNumber(selectedRecord.totalConsumption)
+                }
                 InputLabelProps={{ shrink: true }}
                 sx={editFieldSx}
               />
@@ -1256,7 +1269,12 @@ const MaintainanceStEnergyReadingMonthly = () => {
               <DetalisFormatted title="Meter No" detail={selectedRecord.meterNo || "-"} />
               <DetalisFormatted
                 title="Total Consumption (KWH)"
-                detail={selectedRecord.totalConsumption ?? "-"}
+                detail={
+                  selectedRecord.totalConsumption === null ||
+                  selectedRecord.totalConsumption === undefined
+                    ? "-"
+                    : formatWholeNumber(selectedRecord.totalConsumption)
+                }
               />
               <DetalisFormatted
                 title="Total Bill Amount"

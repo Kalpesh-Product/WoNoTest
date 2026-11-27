@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import AttendanceCorrectionTimeRow from "./AttendanceCorrectionTimeRow";
+import { useMutation } from "@tanstack/react-query";
+import useAttendanceClock from "../hooks/useAttendanceClock";
+import { getAttendanceClockState } from "../utils/attendanceClockState";
 import { toast } from "sonner";
 import useAxiosPrivate from "../hooks/useAxiosPrivate";
 import useAuth from "../hooks/useAuth";
-import { computeOffset, getElapsedSecondsWithOffset } from "../utils/time";
+import { getAttendanceDurations } from "../utils/attendanceDurations";
 import humanTime from "../utils/humanTime";
 import { queryClient } from "../main";
 import { useDispatch, useSelector } from "react-redux";
@@ -34,6 +37,13 @@ import { isAlphanumeric, noOnlyWhitespace } from "../utils/validators";
 import dayjs from "dayjs";
 import ConfirmationModal from "./ConfirmationModal";
 import AttendanceCameraModal from "./AttendanceCameraModal";
+import {
+  MdCoffee,
+  MdLogin,
+  MdLogout,
+  MdTimer,
+} from "react-icons/md";
+import { FiLogIn, FiLogOut } from "react-icons/fi";
 
 const ClockInOutAttendance = () => {
   const axios = useAxiosPrivate();
@@ -47,7 +57,6 @@ const ClockInOutAttendance = () => {
     breakHours,
     hasClockedIn,
     hasTakenBreak,
-    isToday,
     lastUserId,
   } = useSelector((state) => {
     return state.user;
@@ -105,89 +114,69 @@ const ClockInOutAttendance = () => {
     }
   }, [auth?.user?._id, lastUserId]);
 
-  // Boot with server timestamps
+  // Ignore persisted breaks from other attendance sessions.
   useEffect(() => {
-    const clockIn = auth?.user?.clockInDetails?.clockInTime;
-    const hasClockedIn = auth?.user?.clockInDetails?.hasClockedIn;
-    const clockOut = auth?.user?.clockInDetails?.clockOutTime; // if clock out for prev day then clock out time may be stored and used to calculate today's work hours
-    const serverNow = auth?.user?.time;
-    const breaksFromServer = auth?.user?.clockInDetails?.breaks;
-    const todayClockIn = clockIn && new Date(clockIn);
-    const todayClockOut = clockOut && new Date(clockOut);
-    const startBreakTime =
-      Array.isArray(breaksFromServer) &&
-      breaksFromServer.length > 0 &&
-      new Date(breaksFromServer[0].start);
-    const isTodayBreak = isSameDay(startBreakTime);
-
+    const details = auth?.user?.clockInDetails || {};
+    const sessionStart = details.clockInTime;
+    const sessionBreaks = (details.breaks || []).filter((brk) =>
+      sessionStart && new Date(brk.start).getTime() >= new Date(sessionStart).getTime(),
+    );
+    dispatch(resetAttendanceState());
     dispatch(setLastUserId(userId));
-
-    if (hasClockedIn && clockIn && serverNow) {
-      dispatch(setIsToday(isSameDay(clockIn)));
-      dispatch(setClockInTime(clockIn));
-      dispatch(setHasClockedIn(true));
-
-      setStartTime(clockIn);
-      setClockedInStatus(true);
-      const calculatedOffset = computeOffset(new Date());
-      setOffset(calculatedOffset);
-      setElapsedTime(getElapsedSecondsWithOffset(clockIn, calculatedOffset));
-
-      setClockTime((prev) => ({
-        ...prev,
-        startTime: clockIn,
-        endTime: clockIn && clockOut ? clockOut : null,
-      }));
-    }
-
-    if (
-      hasClockedIn &&
-      Array.isArray(breaksFromServer) &&
-      breaksFromServer.length > 0 &&
-      isTodayBreak
-    ) {
-      console.log("isTodayBreak", isTodayBreak);
-      setBreaks(breaksFromServer);
-
-      const breakDuration = breaksFromServer.reduce((total, brk) => {
-        if (brk.start && brk.end) {
-          return total + (new Date(brk.end) - new Date(brk.start)) / 1000;
-        }
-        return total;
-      }, 0);
-
-      calculateTotalHoursServer(breaksFromServer, clockIn, clockOut);
-    }
-
-    const isTodayClockout = isSameDay(clockOut);
-
-    if (clockOut && isTodayClockout) {
-      dispatch(setClockOutTime(clockOut));
-      dispatch(setHasClockedIn(false));
-
-      //Set redux state to display today's timings even after session storage is deleted
-      dispatch(setClockInTime(clockIn));
-
-      if (isTodayBreak) {
-        calculateTotalHoursServer(breaksFromServer, clockIn, clockOut);
-      }
-    }
-
+    dispatch(setClockInTime(sessionStart || null));
+    dispatch(setClockOutTime(details.clockOutTime || null));
+    dispatch(setHasClockedIn(Boolean(details.hasClockedIn)));
+    dispatch(setIsToday(Boolean(sessionStart && isSameDay(sessionStart))));
+    dispatch(setBreakTimings(sessionBreaks));
+    setStartTime(sessionStart || null);
+    setBreaks(sessionBreaks);
     setIsBooting(false);
   }, [userId]);
 
-  // Timer ticking using offset
-  useEffect(() => {
-    if (startTime) {
-      timerRef.current = setInterval(() => {
-        setElapsedTime(getElapsedSecondsWithOffset(startTime, offset));
-      }, 1000);
-    } else {
-      clearInterval(timerRef.current);
-    }
+  const { data: attendanceRecord, clockState } = useAttendanceClock();
+  // Calculate the date from the actual session, not a persisted Redux flag.
+  const { isCurrentSession: isToday } = getAttendanceClockState({
+    inTime: clockInTime,
+    outTime: clockOutTime,
+    shiftSnapshot: attendanceRecord?.inTime === clockInTime
+      ? attendanceRecord?.shiftSnapshot : undefined,
+  });
 
+  // Use the same Attendance record as the timeline for break totals.
+  useEffect(() => {
+    if (attendanceRecord === undefined) return;
+    if (!attendanceRecord) {
+      setStartTime(null);
+      setBreaks([]);
+      dispatch(resetAttendanceState());
+      return;
+    }
+    const sessionBreaks = (attendanceRecord.breaks || []).map((brk) => ({
+      start: brk.startBreak, end: brk.endBreak || null,
+    }));
+    setStartTime(attendanceRecord.inTime);
+    setBreaks(sessionBreaks);
+    dispatch(setClockInTime(attendanceRecord.inTime));
+    dispatch(setClockOutTime(attendanceRecord.outTime || null));
+    dispatch(setBreakTimings(sessionBreaks));
+    dispatch(setIsToday(clockState.isToday));
+    dispatch(setHasClockedIn(clockState.hasClockedIn));
+  }, [attendanceRecord, clockState.hasClockedIn, clockState.isToday, dispatch]);
+
+  useEffect(() => {
+    const updateDurations = () => {
+      const totals = getAttendanceDurations(startTime, clockOutTime, breaks);
+      const work = hasClockedIn || clockOutTime ? totals.workSeconds : 0;
+      const paused = hasClockedIn || clockOutTime ? totals.breakSeconds : 0;
+      setElapsedTime(work);
+      dispatch(setWorkHours(formatTime(work)));
+      dispatch(setBreakHours(formatTime(paused)));
+      dispatch(setHasTakenBreak(Boolean(hasClockedIn && totals.isOnBreak)));
+    };
+    updateDurations();
+    if (startTime && hasClockedIn) timerRef.current = setInterval(updateDurations, 1000);
     return () => clearInterval(timerRef.current);
-  }, [startTime, offset]);
+  }, [startTime, clockOutTime, breaks, hasClockedIn, dispatch]);
 
   const { mutate: clockIn, isPending: isClockingIn } = useMutation({
     // mutationFn: async (inTime) => {
@@ -206,15 +195,22 @@ const ClockInOutAttendance = () => {
     onSuccess: ({ data, inTime }) => {
       toast.success("Clocked in successfully!");
       setStartTime(inTime);
-      setClockTime((prev) => ({ ...prev, startTime: inTime }));
+      setClockTime({ startTime: inTime, endTime: null });
+      setBreaks([]);
+      dispatch(setClockOutTime(null));
+      dispatch(setBreakTimings([]));
+      dispatch(setHasTakenBreak(false));
+      dispatch(setWorkHours("00:00:00"));
+      dispatch(setBreakHours("00:00:00"));
       dispatch(setIsToday(isSameDay(inTime)));
 
       setOffset(0); // start fresh
-      setElapsedTime(getElapsedSecondsWithOffset(inTime, 0));
+      setElapsedTime(0);
       setClockedInStatus(true);
       dispatch(setClockInTime(inTime));
       dispatch(setHasClockedIn(true));
       queryClient.invalidateQueries({ queryKey: ["user-attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-clock", userId] });
       setCameraAction(null);
     },
     onError: (error) => toast.error(error.response.data.message),
@@ -235,7 +231,6 @@ const ClockInOutAttendance = () => {
     onSuccess: ({ data, outTime }) => {
       setOpenClockOutConfirmation(false);
       toast.success("Clocked out successfully!");
-      setStartTime(null);
       if (clockInTime) {
         // avoid showing clock-out time if clocking out for prev day
         setClockTime((prev) => ({ ...prev, endTime: outTime }));
@@ -260,12 +255,12 @@ const ClockInOutAttendance = () => {
 
         dispatch(setClockOutTime(outTime));
       }
-      setElapsedTime(0);
       setOffset(0);
       setClockedInStatus(false);
 
       dispatch(setHasClockedIn(false));
       queryClient.invalidateQueries({ queryKey: ["user-attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-clock", userId] });
       setCameraAction(null);
     },
     onError: (error) =>
@@ -319,6 +314,7 @@ const ClockInOutAttendance = () => {
         ),
       );
       queryClient.invalidateQueries({ queryKey: ["user-attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-clock", userId] });
        setCameraAction(null);
     },
     onError: (error) => toast.error(error.response.data.message),
@@ -362,6 +358,7 @@ const ClockInOutAttendance = () => {
       dispatch(setHasTakenBreak(false));
       dispatch(setBreakHours(calculateTotalHours(updatedBreaks)));
       queryClient.invalidateQueries({ queryKey: ["user-attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-clock", userId] });
        setCameraAction(null);
     },
     onError: (error) => toast.error(error.response.data.message),
@@ -384,6 +381,7 @@ const ClockInOutAttendance = () => {
       setOpenModal(false);
       toast.success(data.message);
       queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-clock", userId] });
       reset();
       dispatch(resetAttendanceState());
     },
@@ -455,16 +453,6 @@ const ClockInOutAttendance = () => {
     return `${hrs}:${mins}:${secs}`;
   };
 
-  const formatDisplayDate = (dateString) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
   const formatTime = (seconds) => {
     const hrs = String(Math.floor(seconds / 3600)).padStart(2, "0");
     const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
@@ -484,82 +472,11 @@ const ClockInOutAttendance = () => {
     return today;
   };
 
-  const calculateTotalHours = (breakTimings, startTime, endTime, type) => {
-    if (type === "workhours") {
-      const totalSeconds = (new Date(endTime) - new Date(startTime)) / 1000;
-      const breakDuration = breakTimings.reduce((total, brk) => {
-        if (brk.start && brk.end) {
-          return total + (new Date(brk.end) - new Date(brk.start)) / 1000;
-        }
-        return total;
-      }, 0);
-
-      const netWorkSeconds = totalSeconds - breakDuration;
-
-      return formatTime(netWorkSeconds > 0 ? netWorkSeconds : 0);
-    } else {
-      const breakDuration = breakTimings.reduce((total, brk) => {
-        const start = brk.start;
-        const end = brk.end;
-
-        if (start && end) {
-          return total + (new Date(end) - new Date(start)) / 1000;
-        }
-        return total;
-      }, 0);
-
-      return formatTime(breakDuration);
-    }
-  };
-
-  const calculateTotalHoursServer = (breaksFromServer, clockIn, clockOut) => {
-    let calculatedWorkHours = workHours,
-      calculatedBreakHours = breakHours;
-    const len = breaksFromServer?.length;
-    const lastBreak = breaksFromServer[len - 1]?.start;
-
-    const now = new Date();
-    const clockInTime = new Date(clockIn);
-
-    let effectiveEndTime = now;
-
-    // Check if clock-out time is present and valid
-    if (!hasClockedIn && clockOut) {
-      effectiveEndTime = new Date(clockOut);
-    }
-
-    // Handle ongoing break (started but not ended)
-    const lastBreakObj = breaksFromServer?.[breaksFromServer.length - 1];
-    const isOngoingBreak = lastBreakObj?.start && !lastBreakObj?.end;
-
-    if (!clockOut && isOngoingBreak) {
-      effectiveEndTime = new Date(lastBreakObj.start);
-    }
-
-    // Compute total completed break seconds
-    const completedBreakDuration = breaksFromServer.reduce((total, brk) => {
-      if (brk.start && brk.end) {
-        return total + (new Date(brk.end) - new Date(brk.start)) / 1000;
-      }
-      return total;
-    }, 0);
-
-    const totalWorkSeconds = (effectiveEndTime - clockInTime) / 1000;
-    const netWorkSeconds = totalWorkSeconds - completedBreakDuration;
-
-    dispatch(setHasTakenBreak(isOngoingBreak));
-    dispatch(setBreakTimings(breaksFromServer));
-    dispatch(setBreakHours(formatTime(completedBreakDuration)));
-    dispatch(setWorkHours(formatTime(netWorkSeconds > 0 ? netWorkSeconds : 0)));
-
-    calculatedWorkHours = formatTime(netWorkSeconds > 0 ? netWorkSeconds : 0);
-
-    calculatedBreakHours = formatTime(completedBreakDuration);
-
-    // setTotalHours((prev) => ({
-    //   workHours: calculatedWorkHours,
-    //   breakHours: calculatedBreakHours,
-    // }));
+  const calculateTotalHours = (sessionBreaks, inTime, outTime, type) => {
+    const totals = getAttendanceDurations(
+      inTime || clockInTime, outTime || clockOutTime, sessionBreaks,
+    );
+    return formatTime(type === "workhours" ? totals.workSeconds : totals.breakSeconds);
   };
 
   if (isBooting) {
@@ -590,121 +507,196 @@ const ClockInOutAttendance = () => {
   const timeStats = [
     {
       label: "Clock-in Time",
-      value: clockInTime && isToday ? humanTime(clockInTime) : "0h:0m:0s", // avoid clock-in time if clocking out for prev day
+      value: clockInTime && isToday ? humanTime(clockInTime) : "\u2014",
+      icon: MdLogin,
+      iconClassName: "bg-[#e5f8ef] text-[#69ad2f]",
     },
     {
       label: "Work Hours",
-      value: isToday ? workHours : "0h:0m:0s",
+      value: isToday ? workHours : "00:00:00",
+      icon: MdTimer,
+      iconClassName: "bg-[#eaf0f8] text-[#3F6291]",
     },
     {
       label: "Break Hours",
-      value: isToday ? breakHours : "0h:0m:0s",
+      value: isToday ? breakHours : "00:00:00",
+      icon: MdCoffee,
+      iconClassName: "bg-[#fff8e1] text-[#ffc400]",
     },
     {
       label: "Clock-out Time",
       value:
         clockOutTime && isToday && clockInTime < clockOutTime
           ? humanTime(clockOutTime)
-          : "0h:0m:0s",
+          : "\u2014",
+      icon: MdLogout,
+      iconClassName: "bg-[#fff0f0] text-[#ef3e5c]",
     },
   ];
 
-  // const isPrimaryDisabled =  isClockingIn || isClockingOut;
-  // const isBreakDisabled = isStartbreak || isEndBreak;
+  const attendanceStatus =
+    hasClockedIn && isToday
+      ? hasTakenBreak
+        ? "On Break"
+        : "Clocked In"
+      : clockOutTime && isToday
+        ? "Clocked Out"
+        : hasClockedIn ? "Clock-Out Required" : "Not Clocked In";
+  const attendanceStatusStyle = {
+    "Clock-Out Required": {
+      badge: "bg-[#fff8e1] text-[#946200]",
+      dot: "bg-[#946200]",
+    },
+    "Clocked In": {
+      badge: "bg-[#e5f8ef] text-[#69ad2f]",
+      dot: "bg-[#69ad2f]",
+    },
+    "On Break": {
+      badge: "bg-[#fff8e1] text-[#ffc400]",
+      dot: "bg-[#ffc400]",
+    },
+    "Clocked Out": {
+      badge: "bg-[#fff0f0] text-[#ef3e5c]",
+      dot: "bg-[#ef3e5c]",
+    },
+    "Not Clocked In": {
+      badge: "bg-[#eef2f7] text-[#1E3D73]",
+      dot: "bg-[#7d8ba2]",
+    },
+  }[attendanceStatus];
+  const showActiveIndicator =
+    attendanceStatus === "Clocked In" || attendanceStatus === "On Break";
+  const displayedDuration =
+    isToday ? formatElapsedTime(elapsedTime) : "00:00:00";
+  const actionMessage = hasClockedIn && !isToday
+    ? "Your previous session is still open. Use Clock Out to request a correction."
+    : hasClockedIn
+    ? hasTakenBreak
+      ? "Your break is currently active."
+      : "Your workday is in progress."
+    : clockOutTime && isToday
+      ? "Your workday has ended for today. Please check in again tomorrow."
+      : "Start your workday by clocking in.";
 
-  //Temporarily disabled
-  const isPrimaryDisabled = false;
-  const isBreakDisabled = false;
+  const handleClockOutClick = () => {
+    if (!hasClockedIn) return;
+    if (!isToday) {
+      setValue(
+        "targetedDay",
+        getCorrectionTargetDay().format("YYYY-MM-DD"),
+      );
+      setOpenModal(true);
+      return;
+    }
+    handleStop();
+  };
+
+  const isBreakDisabled = !isToday;
 
   return (
-    <div className="flex flex-col  gap-4 p-0 h-80">
-      <div className="grid grid-cols-1 gap-4">
-        <div className="col-span-2 flex  items-center flex-col h-80 ">
-          <div className="text-subtitle text-primary font-pmedium font-medium mb-4">
-            {formatDisplayDate(new Date())}
-          </div>
+    <div className="flex min-h-[365px] flex-col px-4 pb-4 pt-3 sm:px-5">
+      <div className="flex flex-1 flex-col items-center justify-center py-2 text-center">
+        <div
+          className={`mb-2 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-pbold ${attendanceStatusStyle.badge}`}
+        >
+          {showActiveIndicator ? (
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-70 motion-reduce:animate-none ${attendanceStatusStyle.dot}`}
+              />
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${attendanceStatusStyle.dot}`}
+              />
+            </span>
+          ) : attendanceStatus === "Not Clocked In" ? (
+            <span
+              className={`h-2 w-2 rounded-full ${attendanceStatusStyle.dot}`}
+              aria-hidden="true"
+            />
+          ) : null}
+          {attendanceStatus}
+        </div>
 
-          <div className="flex gap-12">
-            <button
-              onClick={() => {
-                if (hasClockedIn && !isToday) {
-                  setValue(
-                    "targetedDay",
-                    getCorrectionTargetDay().format("YYYY-MM-DD"),
-                  );
-                  setOpenModal(true);
-                } else {
-                  hasClockedIn
-                    ? isToday && handleStop()
-                    : isToday && handleStart();
-                }
-                // hasClockedIn ? handleStop() : handleStart()
-              }}
-              className={`h-40 w-40 rounded-full ${
-                hasClockedIn && !correctionPending
-                  ? "bg-[#EB5C45]"
-                  : "bg-wonoGreen  transition-all"
-              } text-white flex justify-center items-center ${
-                isPrimaryDisabled
-                  ? "cursor-not-allowed opacity-60"
-                  : "hover:scale-105"
-              }`}
-              // disabled={isPrimaryDisabled}
-            >
-              {hasClockedIn && !correctionPending
-                ? "Clock Out"
-                : isClockingIn
-                  ? "Starting..."
-                  : "Clock In"}
-            </button>
+        <div className="text-[42px] font-pbold leading-none tracking-[0.02em] text-[#1E3D73] sm:text-[48px]">
+          {displayedDuration}
+        </div>
+        <div className="mt-2 text-sm font-pmedium text-[#1E3D73]">
+          Work duration
+        </div>
 
-            {hasClockedIn && (
+        <div
+          className={`mt-5 grid w-full grid-cols-1 gap-2.5 ${
+            hasClockedIn ? "max-w-[355px] sm:grid-cols-2" : "max-w-[174px]"
+          }`}
+        >
+          {hasClockedIn ? (
+            <>
               <button
+                type="button"
                 onClick={hasTakenBreak ? handleEnBreak : handleStartBreak}
-                className={`h-40 w-40 rounded-full ${
-                  hasTakenBreak
-                    ? "bg-[#FB923C]"
-                    : "bg-[#FACC15]  transition-all"
-                }   text-white flex justify-center items-center ${
-                  isBreakDisabled
-                    ? "cursor-not-allowed opacity-60"
-                    : "hover:scale-105"
-                }`}
-                // disabled={isBreakDisabled}
+                disabled={isBreakDisabled || isStartbreak || isEndBreak}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#ffc400] text-sm font-pbold text-white transition-colors hover:bg-[#ffc400] disabled:cursor-not-allowed disabled:bg-[#e8ecf2] disabled:text-[#a6afbd]"
               >
+                <MdCoffee size={19} aria-hidden="true" />
                 {hasTakenBreak
-                  ? "End Break"
+                  ? isEndBreak
+                    ? "Ending..."
+                    : "End Break"
                   : isStartbreak
                     ? "Starting..."
                     : "Start Break"}
               </button>
-            )}
-          </div>
-          <div className="text-subtitle text-primary font-pmedium font-medium mb-4 pt-4">
-            {hasClockedIn && isToday
-              ? `${formatElapsedTime(elapsedTime)}`
-              : clockOutTime && isToday
-                ? "Clocked Out"
-                : "Not Clocked In"}
-          </div>
-
-          <div className="flex gap-4">
-            {timeStats.map((stat, index) => (
-              <div
-                key={index}
-                className={`flex flex-col gap-2 justify-center text-center ${
-                  index !== timeStats.length - 1
-                    ? "border-r-[1px] border-borderGray pr-4"
-                    : ""
-                }`}
+              <button
+                type="button"
+                onClick={handleClockOutClick}
+                disabled={isClockingOut || correctionPending}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#ef3e5c] text-sm font-pbold text-white transition-colors hover:bg-[#ef3e5c] disabled:cursor-not-allowed disabled:bg-[#e8ecf2] disabled:text-[#a6afbd]"
               >
-                <span className="text-muted">{stat.label}</span>
-
-                <span className="font-medium text-content">{stat.value}</span>
-              </div>
-            ))}
-          </div>
+                <FiLogOut size={18} aria-hidden="true" />
+                {isClockingOut ? "Stopping..." : "Clock Out"}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={handleStart}
+              disabled={Boolean(clockOutTime && isToday) || isClockingIn}
+              className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#69ad2f] text-sm font-pbold text-white shadow-[0_8px_18px_rgba(105,173,47,0.24)] transition-colors hover:bg-[#69ad2f] disabled:cursor-not-allowed disabled:bg-[#e8ecf2] disabled:text-[#a6afbd] disabled:shadow-none"
+            >
+              <FiLogIn size={19} aria-hidden="true" />
+              {isClockingIn ? "Starting..." : "Clock In"}
+            </button>
+          )}
         </div>
+        <div className="mt-3 text-xs font-pregular text-[#1E3D73]">
+          {actionMessage}
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-[#e4eaf3] pt-4 sm:grid-cols-2 lg:grid-cols-4">
+        {timeStats.map((stat) => {
+          const Icon = stat.icon;
+          return (
+            <div
+              key={stat.label}
+              className="flex min-w-0 items-center gap-3 rounded-xl bg-[#f8faff] px-3 py-3"
+            >
+              <span
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${stat.iconClassName}`}
+              >
+                <Icon size={21} aria-hidden="true" />
+              </span>
+              <div className="min-w-0 text-left">
+                <div className="truncate text-[10px] font-pmedium text-[#1E3D73]">
+                  {stat.label}
+                </div>
+                <div className="mt-1 truncate text-sm font-pbold text-[#1E3D73]">
+                  {stat.value}
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
       <MuiModal
         title={"Correction Request"}
@@ -764,23 +756,27 @@ const ClockInOutAttendance = () => {
             )}
           />
 
-          <LocalizationProvider dateAdapter={AdapterDayjs}>
-            <Controller
-              name="outTime"
-              control={control}
-              render={({ field }) => (
-                <TimePicker
-                  {...field}
-                  label={"Select Out-Time"}
-                  slotProps={{ textField: { size: "small", fullWidth: true } }}
-                  value={field.value ? dayjs(field.value) : null}
-                  onChange={(time) => {
-                    field.onChange(time ? time.toISOString() : null);
-                  }}
-                />
-              )}
-            />
-          </LocalizationProvider>
+          <AttendanceCorrectionTimeRow control={control} attendance={attendanceRecord ? [attendanceRecord] : []} type="outTime">
+            <LocalizationProvider dateAdapter={AdapterDayjs}>
+              <Controller
+                name="outTime"
+                control={control}
+                render={({ field }) => (
+                  <TimePicker
+                    {...field}
+                    timeSteps={{ minutes: 1 }}
+                    minutesStep={1}
+                    label={"Corrected Out Time"}
+                    slotProps={{ textField: { size: "small", fullWidth: true } }}
+                    value={field.value ? dayjs(field.value) : null}
+                    onChange={(time) => {
+                      field.onChange(time ? time.toISOString() : null);
+                    }}
+                  />
+                )}
+              />
+            </LocalizationProvider>
+          </AttendanceCorrectionTimeRow>
           <Controller
             name="reason"
             control={control}
@@ -796,7 +792,7 @@ const ClockInOutAttendance = () => {
                   label="Reason"
                   fullWidth
                   multiline
-                  rows={3} // ← Change this number to increase/decrease height
+                  rows={3} // â† Change this number to increase/decrease height
                   error={!!errors?.reason}
                   helperText={errors?.reason?.message}
                 />
@@ -835,7 +831,7 @@ const ClockInOutAttendance = () => {
       />
        <AttendanceCameraModal
         open={Boolean(cameraAction)}
-        title={`Capture photo for ${cameraAction?.replace("-", " ") || "attendance"}`}
+        title={`${cameraAction?.replace("-", " ") || "attendance"} verification`}
         onClose={() => setCameraAction(null)}
         onCapture={handleCameraCapture}
         isLoading={isClockingIn || isClockingOut || isStartbreak || isEndBreak}

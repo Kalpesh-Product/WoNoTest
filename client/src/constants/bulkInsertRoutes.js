@@ -67,8 +67,7 @@ const bulkInsertRoutes = [
       {
         name: "tasks",
         fileKey: "file",
-        route:
-          "api/tasks/bulk-insert",
+        route: "/api/tasks/bulk-insert",
       },
       {
         name: "assets",
@@ -155,7 +154,8 @@ const bulkInsertRoutes = [
         ],
         fileKey: "schedule",
         sourceDepartmentId: "6798bae6e469e809084e24a4",
-        route: "/api/administration/bulk-insert-weekly-shift-schedule/6798bae6e469e809084e24a4",
+        route:
+          "/api/administration/bulk-insert-weekly-shift-schedule/6798bae6e469e809084e24a4",
       },
       {
         name: "Holidays And Events",
@@ -206,20 +206,6 @@ const bulkInsertRoutes = [
         fileKey: "units",
         sourceDepartmentId: "6798bae6e469e809084e24a4",
         route: "/api/company/bulk-add-locations",
-      },
-      {
-        name: "AMC Records - IT & Maintainence",
-        aliases: [
-          "AMC Records",
-          "AMC Records - IT & Maintainence",
-          "AMC Records - IT & Maintenance",
-          "AMC Records - Maintenance",
-          "AMC Records - IT",
-          "AMC",
-        ],
-        fileKey: "amc-records",
-        sourceDepartmentId: "6798baa8e469e809084e2497",
-        route: "/api/amc/bulk-insert-amc-records/6798baa8e469e809084e2497",
       },
       {
         name: "Maintenance Weekly Shift Schedule",

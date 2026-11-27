@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import PrimaryButton from "../../components/PrimaryButton";
 import AllocatedBudget from "../../components/Tables/AllocatedBudget";
@@ -16,6 +16,7 @@ import { transformBudgetData } from "../../utils/transformBudgetData";
 import YearlyGraph from "../../components/graphs/YearlyGraph";
 import useAuth from "../../hooks/useAuth";
 import usePageDepartment from "../../hooks/usePageDepartment";
+import AdminLoadingSkeleton from "../../pages/Dashboard/AdminDashboard/AdminLoadingSkeleton";
 
 const AnnualExpense = () => {
   const axios = useAxiosPrivate();
@@ -168,6 +169,7 @@ const { data: hrFinance = [], isPending: isHrLoading } = useQuery({
     acc[month].amount += item?.actualAmount; // Summing the total amount per month
     acc[month].tableData.rows.push({
       id: item._id,
+      requestedBy: item.requestedBy,
       expanseName: item.expanseName,
       department: item.department,
       expanseType: item.expanseType,
@@ -217,21 +219,12 @@ const { data: hrFinance = [], isPending: isHrLoading } = useQuery({
 
   // BUDGET NEW START
 
-  const [isReady, setIsReady] = useState(false);
-
   // const [openModal, setOpenModal] = useState(false);
 
   const budgetBar = useMemo(() => {
     if (isHrLoading || !Array.isArray(hrFinance)) return null;
     return transformBudgetData(hrFinance);
   }, [isHrLoading, hrFinance]);
-
-  useEffect(() => {
-    if (!isHrLoading) {
-      const timer = setTimeout(() => setIsReady(true), 1000);
-      return () => clearTimeout(timer); // Cleanup on unmount
-    }
-  }, [isHrLoading]);
 
 const expenseRawSeries = useMemo(() => {
   // Initialize monthly buckets
@@ -254,10 +247,10 @@ const expenseRawSeries = useMemo(() => {
       fyData["FY 2024-25"][monthIndex - 3] += item.actualAmount || 0;
     } else if (year === 2025) {
       if (monthIndex <= 2) {
-        // Jan to Mar 2025 (months 0–2)
+        // Jan to Mar 2025 (months 0â€“2)
         fyData["FY 2024-25"][monthIndex + 9] += item.actualAmount || 0;
       } else if (monthIndex >= 3) {
-        // Apr 2025 to Dec 2025 (months 3–11)
+        // Apr 2025 to Dec 2025 (months 3â€“11)
         fyData["FY 2025-26"][monthIndex - 3] += item.actualAmount || 0;
       }
     } else if (year === 2026 && monthIndex <= 2) {
@@ -376,7 +369,7 @@ const totalUtilised =
         onYearChange={setSelectedFiscalYear}
       /> */}
 
-      <AllocatedBudget financialData={financialData} annaualExpense={true} exportData/>
+      <AllocatedBudget financialData={financialData} annaualExpense={true} exportData isLoading={isHrLoading} />
       <MuiModal
         title="Request Budget"
         open={openModal}
@@ -448,7 +441,7 @@ const totalUtilised =
                     Select Building
                   </MenuItem>
                   {locationsLoading
-                    ? []
+                    ? <AdminLoadingSkeleton variant="option" />
                     : uniqueBuildings.map((building) => (
                         <MenuItem key={building[0]} value={building[1]}>
                           {building[1]}
@@ -471,7 +464,7 @@ const totalUtilised =
                     Select Unit
                   </MenuItem>
                   {locationsLoading
-                    ? []
+                    ? <AdminLoadingSkeleton variant="option" />
                     : units.map((unit) =>
                         unit.building.buildingName === selectedBuilding ? (
                           <MenuItem key={unit._id} value={unit._id}>

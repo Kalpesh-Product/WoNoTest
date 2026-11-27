@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+﻿import React, { Suspense, useMemo, useState } from "react";
 import WidgetSection from "../../../../components/WidgetSection";
 import {
   TextField,
@@ -28,7 +28,6 @@ import usePageDepartment from "../../../../hooks/usePageDepartment";
 
 const Maintenance = () => {
   const axios = useAxiosPrivate();
-  const [isReady, setIsReady] = useState(false);
   const department = usePageDepartment()
 
   const [openModal, setOpenModal] = useState(false);
@@ -73,13 +72,6 @@ const Maintenance = () => {
     if (isHrLoading || !Array.isArray(hrFinance)) return null;
     return transformBudgetData(isHrLoading ? [] : hrFinance);
   }, [isHrLoading, hrFinance]);
-
-  useEffect(() => {
-    if (!isHrLoading) {
-      const timer = setTimeout(() => setIsReady(true), 1000);
-      return () => clearTimeout(timer); // Cleanup on unmount
-    }
-  }, [isHrLoading]);
 
   const expenseRawSeries = useMemo(() => {
     return [
@@ -210,7 +202,7 @@ const Maintenance = () => {
                   headerName: "Projected (INR)",
                   flex: 1,
                 },
-                { field: "actualAmount", headerName: "Actual (INR)", flex: 1 }, // ✅ add this
+                { field: "actualAmount", headerName: "Actual (INR)", flex: 1 }, // âœ… add this
                 { field: "dueDate", headerName: "Due Date", flex: 1 },
                 { field: "status", headerName: "Status", flex: 1 },
               ],
@@ -222,12 +214,13 @@ const Maintenance = () => {
         acc[month].amount += item?.actualAmount; // Summing the total amount per month
         acc[month].tableData.rows.push({
           id: item._id,
+          requestedBy: item.requestedBy,
           expanseName: item?.expanseName,
           department: item?.department,
           expanseType: item?.expanseType,
           invoiceAttached : item?.invoiceAttached,
           projectedAmount: Number(item?.projectedAmount).toFixed(2),
-          actualAmount: inrFormat(item?.actualAmount || 0), // ✅ Add this
+          actualAmount: inrFormat(item?.actualAmount || 0), // âœ… Add this
           dueDate: dayjs(item.dueDate).format("DD-MM-YYYY"),
           status: item.status,
         });
@@ -266,13 +259,15 @@ const Maintenance = () => {
     .sort((a, b) => dayjs(b.latestDueDate).diff(dayjs(a.latestDueDate))); // Sort descending
 
   // ---------------------------------------------------------------------//
-  if (!isReady) {
-    return <Skeleton height="100vh" width="100%" />;
-  } else {
     return (
       <div className="flex flex-col gap-8">
         <div>
-          <Suspense
+          {isHrLoading ? (
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <Skeleton variant="text" width={240} height={30} />
+              <Skeleton variant="rectangular" width="100%" height={300} />
+            </Box>
+          ) : <Suspense
             fallback={
               <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 {/* Simulating chart skeleton */}
@@ -289,7 +284,7 @@ const Maintenance = () => {
                 "en-IN"
               )}`}
             />
-          </Suspense>
+          </Suspense>}
         </div>
         <div>
           <WidgetSection layout={2} padding>
@@ -307,24 +302,13 @@ const Maintenance = () => {
           </WidgetSection>
         </div>
 
-        <div className="flex justify-end">
-          <PrimaryButton
-            title={"Request Budget"}
-            padding="px-5 py-2"
-            fontSize="text-base"
-            handleSubmit={() => setOpenModal(true)}
-          />
-        </div>
 
-        {!isHrLoading ? (
           <AllocatedBudget
+            onRequestBudget={() => setOpenModal(true)}
             financialData={financialData}
             isLoading={isHrLoading}
             variant={"fullWidth"}
           />
-        ) : (
-          <Skeleton height={600} width={"100%"} />
-        )}
 
         <MuiModal
           title="Request Budget"
@@ -442,7 +426,6 @@ const Maintenance = () => {
         </MuiModal>
       </div>
     );
-  }
 };
 
 export default Maintenance;

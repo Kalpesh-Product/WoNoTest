@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import PrimaryButton from "../../components/PrimaryButton";
 import AllocatedBudget from "../../components/Tables/AllocatedBudget";
@@ -12,13 +12,20 @@ import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
 import { inrFormat } from "../../utils/currencyFormat";
+import {
+  formatBudgetAmount,
+  sumBudgetAmounts,
+} from "../../utils/budgetAmounts";
 import { transformBudgetData } from "../../utils/transformBudgetData";
 import YearlyGraph from "../../components/graphs/YearlyGraph";
 import useAuth from "../../hooks/useAuth";
 import usePageDepartment from "../../hooks/usePageDepartment";
+import WidgetSection from "../WidgetSection";
+import SalesDashboardChartSkeleton from "../../pages/Dashboard/SalesDashboard/SalesDashboardChartSkeleton";
 import FyBarGraph from "../graphs/FyBarGraph";
 import { PERMISSIONS } from "../../constants/permissions";
 import useUserPermissions from "../../hooks/useUserPermissions";
+import AdminLoadingSkeleton from "../../pages/Dashboard/AdminDashboard/AdminLoadingSkeleton";
 
 const getCurrentFinancialYearLabel = () => {
   const today = dayjs();
@@ -75,6 +82,38 @@ const BudgetPage = () => {
   );
   const location = useLocation();
   const department = usePageDepartment();
+  const userRoles = auth?.user?.role || [];
+  const hasFinanceManagerRole = userRoles.some((role) => {
+    const roleTitle = String(role?.roleTitle || role)
+      .trim()
+      .toLowerCase();
+    return (
+      roleTitle.includes("finance") &&
+      (roleTitle.includes("manager") || roleTitle.includes("admin"))
+    );
+  });
+  const hasManagerRole = userRoles.some((role) => {
+    const roleTitle = String(role?.roleTitle || role)
+      .trim()
+      .toLowerCase();
+    return (
+      (roleTitle.includes("manager") || roleTitle.includes("admin")) &&
+      !roleTitle.includes("employee")
+    );
+  });
+  const belongsToFinance = (auth?.user?.departments || []).some((item) =>
+    String(item?.name || "")
+      .trim()
+      .toLowerCase()
+      .startsWith("finance"),
+  );
+  const isFinanceManager =
+    hasFinanceManagerRole || (hasManagerRole && belongsToFinance);
+  const isFinanceBudgetPage = String(department?.name || "")
+    .trim()
+    .toLowerCase()
+    .startsWith("finance");
+  const showManagedDepartment = (isFinanceManager || belongsToFinance) && isFinanceBudgetPage;
   const queryClient = useQueryClient();
   const fyFromQuery = useMemo(
     () => new URLSearchParams(location.search).get("fy"),
@@ -83,7 +122,7 @@ const BudgetPage = () => {
   const [selectedFiscalYear, setSelectedFiscalYear] = useState(
     fyFromQuery || getCurrentFinancialYearLabel(),
   );
- 
+
   const requestBudgetPermissionByDepartment = {
     "6798bab0e469e809084e249a": PERMISSIONS.FINANCE_REQUEST_BUDGET_BUTTON.value,
     "6798bab9e469e809084e249e": PERMISSIONS.HR_REQUEST_BUDGET_BUTTON.value,
@@ -97,16 +136,15 @@ const BudgetPage = () => {
   };
 
   const requestBudgetPermission =
-    //requestBudgetPermissionByDepartment[department?._id];
-     requestBudgetPermissionByDepartment[department?._id] ||
+    requestBudgetPermissionByDepartment[department?._id] ||
     (department?.name?.toLowerCase() === "cafe"
       ? PERMISSIONS.CAFE_REQUEST_BUDGET_BUTTON.value
       : department?.name?.toLowerCase() === "legal"
-      ? PERMISSIONS.LEGAL_REQUEST_BUDGET_BUTTON.value
-      : undefined);
+        ? PERMISSIONS.LEGAL_REQUEST_BUDGET_BUTTON.value
+        : undefined);
   const canRequestBudget = requestBudgetPermission
     ? hasPermission(requestBudgetPermission)
-    : true;
+    : false;
 
   const [openModal, setOpenModal] = useState(false);
   const { control, handleSubmit, reset, watch } = useForm({
@@ -114,6 +152,7 @@ const BudgetPage = () => {
       expanseName: "",
       expanseType: "",
       paymentType: "",
+      vendor: "",
       building: "",
       unitId: "",
       // projectedAmount: null,
@@ -124,6 +163,19 @@ const BudgetPage = () => {
   });
 
   const selectedBuilding = watch("building");
+
+  const { data: departmentVendors = [], isLoading: vendorsLoading } = useQuery({
+    queryKey: ["budgetVendors", department?._id],
+    enabled: Boolean(department?._id),
+    queryFn: async () => {
+      const response = await axios.get(
+        `/api/vendors/get-vendors/${department._id}`,
+      );
+      return Array.isArray(response.data)
+        ? response.data.filter((vendor) => vendor?.status === "Active")
+        : [];
+    },
+  });
 
   const { data: hrFinance = [], isPending: isHrLoading } = useQuery({
     queryKey: ["departmentBudget", department?._id, canManageDeletedBudgets],
@@ -138,11 +190,13 @@ const BudgetPage = () => {
   });
 
   const availableFiscalYears = useMemo(() => {
-    return [...new Set(
-      (hrFinance || [])
-        .map((item) => getFinancialYearLabel(item?.dueDate))
-        .filter(Boolean),
-    )].sort(
+    return [
+      ...new Set(
+        (hrFinance || [])
+          .map((item) => getFinancialYearLabel(item?.dueDate))
+          .filter(Boolean),
+      ),
+    ].sort(
       (fyA, fyB) =>
         Number(fyA.match(/\d{4}/)?.[0] || 0) -
         Number(fyB.match(/\d{4}/)?.[0] || 0),
@@ -235,17 +289,29 @@ const BudgetPage = () => {
           rows: [],
           columns: [
             { field: "expanseName", headerName: "Expense Name", flex: 1 },
-            // { field: "department", headerName: "Department", flex: 200 },
+            ...(showManagedDepartment
+              ? [{ field: "department", headerName: "Department", flex: 1 }]
+              : []),
             { field: "expanseType", headerName: "Expense Type", flex: 1 },
-           // { field: "projectedAmount", headerName: "Projected Amount (INR)", flex: 1 },
-             { field: "projectedAmount", headerName: "Projected Amount(INR)",  flex: 1,valueFormatter: (params) => inrFormat(params.value), },
+            // { field: "projectedAmount", headerName: "Projected Amount (INR)", flex: 1 },
+            {
+              field: "projectedAmount",
+              headerName: "Projected Amount(INR)",
+              flex: 1,
+              valueFormatter: (params) => inrFormat(params.value),
+            },
             {
               field: "actualAmount",
               headerName: "Actual Amount (INR)",
               flex: 1,
             },
             { field: "dueDate", headerName: "Due Date", flex: 1 },
-            { field: "status", headerName: " Finance Approval Status", flex: 1, pinned: "right", },
+            {
+              field: "status",
+              headerName: " Finance Approval Status",
+              flex: 1,
+              pinned: "right",
+            },
             {
               field: "invoiceStatus",
               headerName: "Invoice Status",
@@ -258,12 +324,15 @@ const BudgetPage = () => {
     }
 
     // acc[month].projectedAmount += item.projectedAmount; // Summing the total projected amount per month
-    acc[month].actualAmount += item.actualAmount; // Summing the total actual amount per month
-    acc[month].amount += item?.actualAmount; // Summing the total amount per month
     acc[month].tableData.rows.push({
       id: item._id,
+      requestedBy: item.requestedBy,
+      createdAt: item.createdAt,
       expanseName: item.expanseName,
-      department: item.department,
+      departmentId: item.department?._id || department?._id || "",
+      department: item.department?.name || "-",
+      vendorId: item.vendor?._id || "",
+      vendorName: item.vendor?.companyName || item.vendor?.name || "-",
       expanseType: item.expanseType,
       paymentType: item.paymentType || "",
       buildingId: item?.unit?.building?._id || "",
@@ -272,15 +341,20 @@ const BudgetPage = () => {
       unit: item?.unit?.unitNo || "",
       unitName: item?.unit?.unitName || "",
       projectedAmountRaw: item?.projectedAmount || 0,
-      projectedAmount: item?.projectedAmount?.toFixed(2),
-      actualAmount: Number(item?.actualAmount || 0).toFixed(2),
+      projectedAmount: normalizeAmount(item?.projectedAmount),
+      actualAmount: normalizeAmount(item?.actualAmount),
       actualAmountRaw: item?.actualAmount ?? "",
+      financeAmountRaw: Number(item?.financeAmount || 0),
+      financeAmountHistory: item?.financeAmountHistory || [],
+      financeAmountDate: item?.financeAmountDate || null,
+      remainingAmountRaw:
+        Number(item?.actualAmount || 0) - Number(item?.financeAmount || 0),
       dueDate: dayjs(item.dueDate).format("DD-MM-YYYY"),
       dueDateRaw: item?.dueDate,
       status: item.status,
       invoiceAttached: item.invoiceAttached,
       invoiceStatus: item.invoiceAttached ? "Uploaded" : "Not Uploaded",
-       invoiceLinks: item?.invoices?.length
+      invoiceLinks: item?.invoices?.length
         ? item.invoices.map((invoice) => invoice.link).filter(Boolean)
         : item?.invoice?.link
           ? [item.invoice.link]
@@ -305,9 +379,7 @@ const BudgetPage = () => {
         // projectedAmount: Number(
         //   row.projectedAmount?.toLocaleString("en-IN").replace(/,/g, "")
         // ).toLocaleString("en-IN", { maximumFractionDigits: 0 }),
-        actualAmount: Number(
-          row.actualAmount?.toLocaleString("en-IN").replace(/,/g, ""),
-        ).toLocaleString("en-IN", { maximumFractionDigits: 0 }),
+        actualAmount: formatBudgetAmount(row.actualAmountRaw),
       }));
       const transformedCols = [
         { field: "srNo", headerName: "Sr No", width: 100 },
@@ -317,8 +389,8 @@ const BudgetPage = () => {
       return {
         ...data,
         // projectedAmount: data.projectedAmount.toLocaleString("en-IN"), // Ensuring two decimal places for total amount
-        actualAmount: data.actualAmount.toLocaleString("en-IN"), // Ensuring two decimal places for total amount
-        amount: data.amount.toLocaleString("en-IN"), // Ensuring two decimal places for total amount
+        actualAmount: formatBudgetAmount(sumBudgetAmounts(data.tableData.rows)),
+        amount: formatBudgetAmount(sumBudgetAmounts(data.tableData.rows)),
         tableData: {
           ...data.tableData,
           rows: transoformedRows,
@@ -329,6 +401,10 @@ const BudgetPage = () => {
     .sort((a, b) => dayjs(b.latestDueDate).diff(dayjs(a.latestDueDate))); // Sort descending
 
   const onSubmit = (data) => {
+    if (!canRequestBudget) {
+      toast.error("You do not have permission to request budget");
+      return;
+    }
     requestBudget(data);
     setOpenModal(false);
     reset();
@@ -336,12 +412,10 @@ const BudgetPage = () => {
 
   // BUDGET NEW START
 
- const [isReady, setIsReady] = useState(false);
-
-const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
-  actual: false,
-  projected: false,
-});
+  const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
+    actual: false,
+    projected: false,
+  });
 
   // const [openModal, setOpenModal] = useState(false);
 
@@ -349,13 +423,6 @@ const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
     if (isHrLoading || !Array.isArray(hrFinance)) return null;
     return transformBudgetData(hrFinance);
   }, [isHrLoading, hrFinance]);
-
-  useEffect(() => {
-    if (!isHrLoading) {
-      const timer = setTimeout(() => setIsReady(true), 1000);
-      return () => clearTimeout(timer); // Cleanup on unmount
-    }
-  }, [isHrLoading]);
 
   const expenseRawSeries = useMemo(() => {
     const getFiscalYearStart = (date) =>
@@ -374,13 +441,16 @@ const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
 
       const fiscalYearStart = getFiscalYearStart(date);
       const fiscalYearLabel = getFiscalYearLabel(fiscalYearStart);
-      const bucketIndex = date.month() >= 3 ? date.month() - 3 : date.month() + 9;
+      const bucketIndex =
+        date.month() >= 3 ? date.month() - 3 : date.month() + 9;
 
       if (!fyData[fiscalYearLabel]) {
         fyData[fiscalYearLabel] = Array(12).fill(0);
       }
 
-      fyData[fiscalYearLabel][bucketIndex] += item.actualAmount || 0;
+      fyData[fiscalYearLabel][bucketIndex] += normalizeAmount(
+        item.actualAmount,
+      );
     });
 
     return Object.keys(fyData)
@@ -429,70 +499,57 @@ const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
       entry.projectedAmount += projectedAmount;
     });
 
-  return Array.from(monthlySummary.values()).flatMap((entry) => {
-  const hasActualAmount = entry.actualAmount > 0;
+    return Array.from(monthlySummary.values()).flatMap((entry) => {
+      const hasActualAmount = entry.actualAmount > 0;
 
-  const actualHidden = hiddenBudgetSeries.actual;
-  const projectedHidden = hiddenBudgetSeries.projected;
+      const actualHidden = hiddenBudgetSeries.actual;
+      const projectedHidden = hiddenBudgetSeries.projected;
 
-  let actualSeriesAmount = 0;
-  let projectedSeriesAmount = 0;
+      let actualSeriesAmount = 0;
+      let projectedSeriesAmount = 0;
 
- 
-  if (!actualHidden && !projectedHidden) {
-    actualSeriesAmount = hasActualAmount
-      ? entry.actualAmount
-      : 0;
+      if (!actualHidden && !projectedHidden) {
+        actualSeriesAmount = hasActualAmount ? entry.actualAmount : 0;
 
-    projectedSeriesAmount = hasActualAmount
-      ? 0
-      : entry.projectedAmount;
-  }
+        projectedSeriesAmount = hasActualAmount ? 0 : entry.projectedAmount;
+      } else if (actualHidden && !projectedHidden) {
+        actualSeriesAmount = 0;
+        projectedSeriesAmount = entry.projectedAmount;
+      } else if (!actualHidden && projectedHidden) {
+        actualSeriesAmount = hasActualAmount ? entry.actualAmount : 0;
 
- 
-  else if (actualHidden && !projectedHidden) {
-    actualSeriesAmount = 0;
-    projectedSeriesAmount = entry.projectedAmount;
-  }
+        projectedSeriesAmount = 0;
+      }
 
-  else if (!actualHidden && projectedHidden) {
-    actualSeriesAmount = hasActualAmount
-      ? entry.actualAmount
-      : 0;
-
-    projectedSeriesAmount = 0;
-  }
-
-
-  return [
-    {
-      dueDate: entry.dueDate,
-      amount: actualSeriesAmount,
-      actualAmount: entry.actualAmount,
-      projectedAmount: entry.projectedAmount,
-      displayAmount: actualSeriesAmount,
-      vertical: "Actual Amount",
-      fiscalYearLabel: entry.fiscalYearLabel,
-      bucketIndex: entry.bucketIndex,
-    },
-    {
-      dueDate: entry.dueDate,
-      amount: projectedSeriesAmount,
-      actualAmount: entry.actualAmount,
-      projectedAmount: entry.projectedAmount,
-      displayAmount: projectedSeriesAmount,
-      vertical: "Projected Amount",
-      fiscalYearLabel: entry.fiscalYearLabel,
-      bucketIndex: entry.bucketIndex,
-    },
-  ];
-});
-}, [
-  hrFinance,
-  department?.name,
-  hiddenBudgetSeries.actual,
-  hiddenBudgetSeries.projected,
-]);
+      return [
+        {
+          dueDate: entry.dueDate,
+          amount: actualSeriesAmount,
+          actualAmount: entry.actualAmount,
+          projectedAmount: entry.projectedAmount,
+          displayAmount: actualSeriesAmount,
+          vertical: "Actual Amount",
+          fiscalYearLabel: entry.fiscalYearLabel,
+          bucketIndex: entry.bucketIndex,
+        },
+        {
+          dueDate: entry.dueDate,
+          amount: projectedSeriesAmount,
+          actualAmount: entry.actualAmount,
+          projectedAmount: entry.projectedAmount,
+          displayAmount: projectedSeriesAmount,
+          vertical: "Projected Amount",
+          fiscalYearLabel: entry.fiscalYearLabel,
+          bucketIndex: entry.bucketIndex,
+        },
+      ];
+    });
+  }, [
+    hrFinance,
+    department?.name,
+    hiddenBudgetSeries.actual,
+    hiddenBudgetSeries.projected,
+  ]);
 
   // const { roundedMax, tickAmount } = useMemo(() => {
   //   const monthlyTotals = budgetGraphData.reduce((acc, item) => {
@@ -529,105 +586,93 @@ const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
   // }, [budgetGraphData]);
 
   const { roundedMax, tickAmount } = useMemo(() => {
- 
-  const selectedFYGraphData = budgetGraphData.filter(
-    (item) => item?.fiscalYearLabel === selectedFiscalYear,
-  );
+    const selectedFYGraphData = budgetGraphData.filter(
+      (item) => item?.fiscalYearLabel === selectedFiscalYear,
+    );
 
-  const monthlyTotals = selectedFYGraphData.reduce((acc, item) => {
-    const monthIndex = Number(item?.bucketIndex);
+    const monthlyTotals = selectedFYGraphData.reduce((acc, item) => {
+      const monthIndex = Number(item?.bucketIndex);
 
-    if (!Number.isInteger(monthIndex)) {
+      if (!Number.isInteger(monthIndex)) {
+        return acc;
+      }
+
+      acc[monthIndex] = (acc[monthIndex] || 0) + Number(item?.amount || 0);
+
       return acc;
+    }, {});
+
+    const maxExpenseValue = Math.max(...Object.values(monthlyTotals), 0);
+
+    if (maxExpenseValue <= 0) {
+      return {
+        roundedMax: 10000,
+        tickAmount: 1,
+      };
     }
 
-    acc[monthIndex] =
-      (acc[monthIndex] || 0) + Number(item?.amount || 0);
+    const bufferedMax = maxExpenseValue * 1.1;
 
-    return acc;
-  }, {});
+    const roughStep = bufferedMax / 6;
 
-  const maxExpenseValue = Math.max(
-    ...Object.values(monthlyTotals),
-    0,
-  );
+    const magnitude = 10 ** Math.floor(Math.log10(roughStep));
 
-  if (maxExpenseValue <= 0) {
+    const normalizedStep = roughStep / magnitude;
+
+    let step;
+
+    if (normalizedStep <= 1) {
+      step = magnitude;
+    } else if (normalizedStep <= 2) {
+      step = 2 * magnitude;
+    } else if (normalizedStep <= 5) {
+      step = 5 * magnitude;
+    } else {
+      step = 10 * magnitude;
+    }
+
+    const safeRoundedMax = Math.ceil(bufferedMax / step) * step;
+
+    const safeTickAmount = Math.max(Math.round(safeRoundedMax / step), 1);
+
     return {
-      roundedMax: 10000,
-      tickAmount: 1,
+      roundedMax: safeRoundedMax,
+      tickAmount: safeTickAmount,
     };
-  }
-
- 
-  const bufferedMax = maxExpenseValue * 1.1;
-
-  
-  const roughStep = bufferedMax / 6;
-
-  const magnitude =
-    10 ** Math.floor(Math.log10(roughStep));
-
-  const normalizedStep = roughStep / magnitude;
-
-  let step;
-
-  if (normalizedStep <= 1) {
-    step = magnitude;
-  } else if (normalizedStep <= 2) {
-    step = 2 * magnitude;
-  } else if (normalizedStep <= 5) {
-    step = 5 * magnitude;
-  } else {
-    step = 10 * magnitude;
-  }
-
-  const safeRoundedMax =
-    Math.ceil(bufferedMax / step) * step;
-
-  const safeTickAmount = Math.max(
-    Math.round(safeRoundedMax / step),
-    1,
-  );
-
-  return {
-    roundedMax: safeRoundedMax,
-    tickAmount: safeTickAmount,
-  };
-}, [budgetGraphData, selectedFiscalYear]);
+  }, [budgetGraphData, selectedFiscalYear]);
 
   const expenseOptions = {
-   chart: {
-  type: "bar",
-  toolbar: { show: false },
+    chart: {
+      type: "bar",
+      toolbar: { show: false },
 
-  events: {
-  legendClick: (_chartContext, seriesIndex) => {
-    setHiddenBudgetSeries((currentState) => {
-      // Series index 0 = Actual Amount
-      if (seriesIndex === 0) {
-        return {
-          ...currentState,
-          actual: !currentState.actual,
-        };
-      }
+      events: {
+        legendClick: (_chartContext, seriesIndex) => {
+          setHiddenBudgetSeries((currentState) => {
+            // Series index 0 = Actual Amount
+            if (seriesIndex === 0) {
+              return {
+                ...currentState,
+                actual: !currentState.actual,
+              };
+            }
 
-      // Series index 1 = Projected Amount
-      if (seriesIndex === 1) {
-        return {
-          ...currentState,
-          projected: !currentState.projected,
-        };
-      }
+            // Series index 1 = Projected Amount
+            if (seriesIndex === 1) {
+              return {
+                ...currentState,
+                projected: !currentState.projected,
+              };
+            }
 
-      return currentState;
-    });
-  },
-},
+            return currentState;
+          });
+        },
+      },
 
-  stacked: true,
-  fontFamily: "Poppins-Regular, Arial, sans-serif",
-},
+      stacked: true,
+      fontFamily: "Poppins-Regular, Arial, sans-serif",
+    },
     colors: ["#54C4A7", "#C4C4C4"],
     plotOptions: {
       bar: {
@@ -654,19 +699,18 @@ const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
             //   return inrFormat(Number(total || 0));
             // },
             formatter: (_, config) => {
-  const total =
-    Number(
-      config?.w?.globals?.stackedSeriesTotals?.[
-        config?.dataPointIndex
-      ] || 0,
-    );
+              const total = Number(
+                config?.w?.globals?.stackedSeriesTotals?.[
+                  config?.dataPointIndex
+                ] || 0,
+              );
 
-  if (total <= 0) {
-    return "";
-  }
+              if (total <= 0) {
+                return "";
+              }
 
-  return inrFormat(total);
-},
+              return inrFormat(total);
+            },
           },
         },
       },
@@ -699,51 +743,43 @@ const [hiddenBudgetSeries, setHiddenBudgetSeries] = useState({
         },
       },
     },
-//   legend: {
-//   show: true,
-//   position: "top",
+    //   legend: {
+    //   show: true,
+    //   position: "top",
 
-//   // ApexCharts ka default series hide/show band karo.
-//   // Hum custom state se graph switch kar rahe hain.
-//   onItemClick: {
-//     toggleDataSeries: false,
-//   },
-// },
-legend: {
-  show: true,
-  position: "top",
-  onItemClick: {
-    toggleDataSeries: false,
-  },
+    //   // ApexCharts ka default series hide/show band karo.
+    //   // Hum custom state se graph switch kar rahe hain.
+    //   onItemClick: {
+    //     toggleDataSeries: false,
+    //   },
+    // },
+    legend: {
+      show: true,
+      position: "top",
+      onItemClick: {
+        toggleDataSeries: false,
+      },
 
-  labels: {
-    colors: [
-      // Actual legend text
-      hiddenBudgetSeries.actual
-        ? "#D5D5D5"
-        : "#4B4B4B",
+      labels: {
+        colors: [
+          // Actual legend text
+          hiddenBudgetSeries.actual ? "#D5D5D5" : "#4B4B4B",
 
-      // Projected legend text
-      hiddenBudgetSeries.projected
-        ? "#D5D5D5"
-        : "#4B4B4B",
-    ],
-  },
+          // Projected legend text
+          hiddenBudgetSeries.projected ? "#D5D5D5" : "#4B4B4B",
+        ],
+      },
 
-  markers: {
-    fillColors: [
-      // Actual marker
-      hiddenBudgetSeries.actual
-        ? "#E1F5EF"
-        : "#54C4A7",
+      markers: {
+        fillColors: [
+          // Actual marker
+          hiddenBudgetSeries.actual ? "#E1F5EF" : "#54C4A7",
 
-      // Projected marker
-      hiddenBudgetSeries.projected
-        ? "#E2E2E2"
-        : "#C4C4C4",
-    ],
-  },
-},
+          // Projected marker
+          hiddenBudgetSeries.projected ? "#E2E2E2" : "#C4C4C4",
+        ],
+      },
+    },
     tooltip: {
       enabled: true,
       shared: true,
@@ -763,39 +799,30 @@ legend: {
 
   const selectedFYActualAmount = useMemo(
     () =>
-      (hrFinance || []).reduce(
-        (acc, item) => {
-          if (getFinancialYearLabel(item?.dueDate) !== selectedFiscalYear) {
-            return acc;
-          }
-          const actualAmount = Number(item?.actualAmount || 0);
-
-          return acc + actualAmount;
-        },
-        0,
+      sumBudgetAmounts(
+        (hrFinance || []).filter(
+          (item) => getFinancialYearLabel(item?.dueDate) === selectedFiscalYear,
+        ),
       ),
     [hrFinance, selectedFiscalYear],
   );
 
   const selectedFYProjectedAmount = useMemo(
     () =>
-      (hrFinance || []).reduce(
-        (acc, item) => {
-          if (getFinancialYearLabel(item?.dueDate) !== selectedFiscalYear) {
-            return acc;
-          }
+      (hrFinance || []).reduce((acc, item) => {
+        if (getFinancialYearLabel(item?.dueDate) !== selectedFiscalYear) {
+          return acc;
+        }
 
-          const projectedAmount =
-            normalizeAmount(item?.projectedAmount) ||
-            (department?.name?.toLowerCase() === "cafe"
-              ? sumParticularAmounts(item?.particulars) ||
-                sumParticularAmounts(item?.finance?.particulars)
-              : 0);
+        const projectedAmount =
+          normalizeAmount(item?.projectedAmount) ||
+          (department?.name?.toLowerCase() === "cafe"
+            ? sumParticularAmounts(item?.particulars) ||
+              sumParticularAmounts(item?.finance?.particulars)
+            : 0);
 
-          return acc + projectedAmount;
-        },
-        0,
-      ),
+        return acc + projectedAmount;
+      }, 0),
     [hrFinance, selectedFiscalYear, department?.name],
   );
 
@@ -804,7 +831,11 @@ legend: {
 
   return (
     <div className="flex flex-col gap-8">
-      <FyBarGraph
+      {isHrLoading ? (
+        <WidgetSection border title={`BIZ Nest ${department?.name?.toUpperCase()} DEPARTMENT EXPENSE`}>
+          <SalesDashboardChartSkeleton title="Department Expense" />
+        </WidgetSection>
+      ) : <FyBarGraph
         data={budgetGraphData}
         dateKey="dueDate"
         valueKey="amount"
@@ -816,21 +847,25 @@ legend: {
         includePointMeta
         tooltipValueMode="meta"
         disableHoverCrosshair
-        TitleAmountGreen={`INR ${inrFormat(selectedFYActualAmount || 0)}`}
+        TitleAmountGreen={`INR ${formatBudgetAmount(selectedFYActualAmount)}`}
         TitleAmountTotal={`INR ${inrFormat(selectedFYProjectedAmount || 0)}`}
         greenTitle="Actual"
         totalTitle="Projected"
         summaryChipVariant="budget"
-      />
+      />}
 
       <AllocatedBudget
+        isLoading={isHrLoading}
         financialData={financialData}
+        sortRowsByCreatedAt
         noInvoice={false}
         enableActionMenu
         filterApprovedAndPendingOnly
         newTitle="BIZ Nest EXPENSE DETAILS"
         exportData
-        onRequestBudget={canRequestBudget ? () => setOpenModal(true) : undefined}
+        onRequestBudget={
+          canRequestBudget ? () => setOpenModal(true) : undefined
+        }
       />
       <MuiModal
         title="Request Budget"
@@ -867,7 +902,7 @@ legend: {
                     Select Expense Type
                   </MenuItem>
                   {isHrLoading
-                    ? []
+                    ? <AdminLoadingSkeleton variant="option" />
                     : [
                         ...new Map(
                           hrFinance
@@ -902,6 +937,30 @@ legend: {
             )}
           />
 
+          <Controller
+            name="vendor"
+            control={control}
+            render={({ field, fieldState }) => (
+              <FormControl fullWidth error={!!fieldState.error}>
+                <Select
+                  {...field}
+                  size="small"
+                  displayEmpty
+                  disabled={vendorsLoading}
+                >
+                  <MenuItem value="">
+                    {vendorsLoading ? "Loading Vendors..." : "Vendor"}
+                  </MenuItem>
+                  {departmentVendors.map((vendor) => (
+                    <MenuItem key={vendor._id} value={vendor._id}>
+                      {vendor.companyName || vendor.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+          />
+
           {/* Building */}
           <Controller
             name="building"
@@ -914,7 +973,7 @@ legend: {
                     Select Building
                   </MenuItem>
                   {locationsLoading
-                    ? []
+                    ? <AdminLoadingSkeleton variant="option" />
                     : uniqueBuildings.map((building) => (
                         <MenuItem key={building[0]} value={building[1]}>
                           {building[1]}
@@ -937,7 +996,7 @@ legend: {
                     Select Unit
                   </MenuItem>
                   {locationsLoading
-                    ? []
+                    ? <AdminLoadingSkeleton variant="option" />
                     : units.map((unit) =>
                         unit.building.buildingName === selectedBuilding ? (
                           <MenuItem key={unit._id} value={unit._id}>

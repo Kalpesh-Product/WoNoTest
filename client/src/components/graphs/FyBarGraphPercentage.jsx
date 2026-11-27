@@ -53,48 +53,61 @@ const ACTUAL_RANK_PREFIX = "Actual Rank ";
 const PROJECTED_RANK_PREFIX = "Projected Rank ";
 const INVESTOR_ACTUAL_STACK_ORDER = [
   "Co-Working",
+  "Flexy Desk",
   "Virtual Office",
   "Meeting",
+  "Day Pass",
   "Alternate",
 ];
 const INVESTOR_PROJECTED_STACK_ORDER = [
   "Co-Working",
+  "Flexy Desk",
   "Virtual Office",
   "Meeting",
+  "Day Pass",
   "Alternate",
 ].map((vertical) => `${PROJECTED_SERIES_PREFIX}${vertical}`);
 const INVESTOR_PROJECTED_COLORS = [
   "#3c3c3c",
+  "#525252",
   "#616161",
   "#787878",
+  "#9e9e9e",
   "#b4b4b4",
-  "#f0f0f0",
 ];
 const INVESTOR_ACTUAL_COLORS = {
   "Co-Working": "#365D96",
+  "Flexy Desk": "#0077B6",
   Meeting: "#2196F3",
+  "Day Pass": "#F59E0B",
   Alternate: "#80CED6",
   Workation: "#54C4A7",
   "Virtual Office": "#11daf5",
 };
 const INVESTOR_LEGEND_ITEMS = [
   { label: "Co-Working", color: "#365D96" },
+  { label: "Flexy Desk", color: "#0077B6" },
   { label: "Virtual Office", color: "#11daf5" },
   { label: "Meeting", color: "#2196F3" },
+  { label: "Day Pass", color: "#F59E0B" },
   { label: "Alternate", color: "#80CED6" },
   { label: "Projected", color: "#787878" },
 ];
 const INVESTOR_TOOLTIP_ROWS = [
   { vertical: "Co-Working", label: "Co-Working" },
+  { vertical: "Flexy Desk", label: "Flexy Desk" },
   { vertical: "Virtual Office", label: "Virtual Office" },
   { vertical: "Meeting", label: "Meetings" },
+  { vertical: "Day Pass", label: "Day Pass" },
   { vertical: "Alternate", label: "Alt Revenues" },
 ];
 const INVESTOR_LEGEND_TO_SERIES = {
   Meeting: "Meeting",
+  "Day Pass": "Day Pass",
   Alternate: "Alternate",
   "Virtual Office": "Virtual Office",
   "Co-Working": "Co-Working",
+  "Flexy Desk": "Flexy Desk",
 };
 
 const roundInvestorStackedBars = (chartContext) => {
@@ -180,18 +193,26 @@ const FyBarGraphPercentage = ({
   showSmallLabels = false,
   hideHeaderAmounts = false,
   hideTooltipCurrencySymbol = false,
+  tooltipValueFormatter,
   showFiscalYearInTitle = true,
+  balanceTooltipPercentages = false,
+  includeWorkation = false,
 }) => {
   const { convert, format } = useCurrency();
   const formatTooltipAmount = useCallback(
-    (amount) =>
-      hideTooltipCurrencySymbol
+    (amount) => {
+      if (typeof tooltipValueFormatter === "function") {
+        return tooltipValueFormatter(amount);
+      }
+
+      return hideTooltipCurrencySymbol
         ? new Intl.NumberFormat("en-IN", {
             minimumFractionDigits: 0,
             maximumFractionDigits: 0,
           }).format(Math.trunc(convert(amount)))
-        : format(amount),
-    [convert, format, hideTooltipCurrencySymbol],
+        : format(amount);
+    },
+    [convert, format, hideTooltipCurrencySymbol, tooltipValueFormatter],
   );
   const currentFYStartYear = getCurrentFinancialYearStart();
   const fyOptions = useMemo(() => {
@@ -372,7 +393,7 @@ const FyBarGraphPercentage = ({
         return;
       }
 
-      const seriesName = INVESTOR_LEGEND_TO_SERIES[label];
+      const seriesName = label === "Workation" ? "Workation" : INVESTOR_LEGEND_TO_SERIES[label];
       if (seriesName) hiddenSeries.add(seriesName);
     });
 
@@ -551,12 +572,42 @@ const FyBarGraphPercentage = ({
           }
 
           if (investorVariant) {
-            const hasProjectedValue = INVESTOR_TOOLTIP_ROWS.some(({ vertical }) => {
+            const workationValue = displayedRawDataMap?.Workation?.[dataPointIndex] ?? 0;
+            const tooltipRows = includeWorkation && workationValue > 0
+              ? [...INVESTOR_TOOLTIP_ROWS, { vertical: "Workation", label: "Workation" }]
+              : INVESTOR_TOOLTIP_ROWS;
+            const hasProjectedValue = tooltipRows.some(({ vertical }) => {
               const seriesName = `${PROJECTED_SERIES_PREFIX}${vertical}`;
               return (displayedRawDataMap?.[seriesName]?.[dataPointIndex] ?? 0) > 0;
             });
 
-            const rowsHtml = INVESTOR_TOOLTIP_ROWS.map(({ vertical, label }) => {
+            const total = tooltipRows.reduce((sum, { vertical }) => {
+              const seriesName = hasProjectedValue
+                ? `${PROJECTED_SERIES_PREFIX}${vertical}`
+                : vertical;
+              return sum + (displayedRawDataMap?.[seriesName]?.[dataPointIndex] ?? 0);
+            }, 0);
+
+            const shares = tooltipRows.map(({ vertical }) => {
+              const name = hasProjectedValue ? `${PROJECTED_SERIES_PREFIX}${vertical}` : vertical;
+              const value = displayedRawDataMap?.[name]?.[dataPointIndex] ?? 0;
+              const exact = total > 0 ? (value / total) * 100 : 0;
+              return { exact, percentage: value > 0 ? Math.max(1, Math.floor(exact)) : 0 };
+            });
+            if (balanceTooltipPercentages && total > 0) {
+              let remainder = 100 - shares.reduce((sum, share) => sum + share.percentage, 0);
+              while (remainder !== 0) {
+                const candidates = shares.filter((share) => share.exact > 0 && (remainder > 0 || share.percentage > 1));
+                if (!candidates.length) break;
+                candidates.sort((a, b) => remainder > 0
+                  ? (b.exact - b.percentage) - (a.exact - a.percentage)
+                  : (b.percentage - b.exact) - (a.percentage - a.exact));
+                const adjustment = remainder > 0 ? 1 : -1;
+                candidates[0].percentage += adjustment;
+                remainder -= adjustment;
+              }
+            }
+            const rowsHtml = tooltipRows.map(({ vertical, label }, rowIndex) => {
               const seriesName = hasProjectedValue
                 ? `${PROJECTED_SERIES_PREFIX}${vertical}`
                 : vertical;
@@ -566,24 +617,18 @@ const FyBarGraphPercentage = ({
                 ? INVESTOR_PROJECTED_COLORS[projectedColorIndex] || "#787878"
                 : INVESTOR_ACTUAL_COLORS[vertical] || "#2f8edc";
               const rawVal = displayedRawDataMap?.[seriesName]?.[dataPointIndex] ?? 0;
+              const percentage = balanceTooltipPercentages ? shares[rowIndex].percentage : total > 0 ? Math.round((rawVal / total) * 100) : 0;
 
               return `
                 <div style="display:flex; align-items:center; gap:8px; margin-bottom:7px;">
                   <span style="width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:${color}; display:inline-block;"></span>
                   <span style="display:flex; align-items:center; gap:6px; color:#111827; white-space:nowrap;">
-                    <span>${hasProjectedValue ? `Projected ${label}` : label}:</span>
+                    <span>${percentage}% = ${label} =</span>
                     <strong>${formatTooltipAmount(rawVal)}</strong>
                   </span>
                 </div>
-                ${vertical === "Alternate" ? '<hr style="margin:2px 0 8px; border:0; border-top:1px solid #e5e7eb;" />' : ""}`;
+                ${rowIndex === tooltipRows.length - 1 ? '<hr style="margin:2px 0 8px; border:0; border-top:1px solid #e5e7eb;" />' : ""}`;
             }).join("");
-
-            const total = INVESTOR_TOOLTIP_ROWS.reduce((sum, { vertical }) => {
-              const seriesName = hasProjectedValue
-                ? `${PROJECTED_SERIES_PREFIX}${vertical}`
-                : vertical;
-              return sum + (displayedRawDataMap?.[seriesName]?.[dataPointIndex] ?? 0);
-            }, 0);
 
             return `
               <div style="width:max-content; min-width:0; font-family:Poppins-Regular,sans-serif; font-size:12px; line-height:1.4;">
@@ -591,9 +636,9 @@ const FyBarGraphPercentage = ({
                 <div style="padding:0 10px 10px;">
                   ${rowsHtml}
                   <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:#F59E0B; display:inline-block;"></span>
+                    <span style="width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:${hasProjectedValue ? "#778899" : "#98FB98"}; display:inline-block;"></span>
                     <span style="display:flex; align-items:center; gap:6px; color:#111827; white-space:nowrap;">
-                      <span>${hasProjectedValue ? "Projected Total" : "Total"}:</span>
+                      <span>100% = Overall Revenues =</span>
                       <strong>${formatTooltipAmount(total)}</strong>
                     </span>
                   </div>
@@ -664,6 +709,8 @@ const FyBarGraphPercentage = ({
     tooltipBuilder,
     investorVariant,
     formatTooltipAmount,
+    balanceTooltipPercentages,
+    includeWorkation,
     seriesColors,
     legendItems.length,
     showSmallLabels,
@@ -726,7 +773,9 @@ const FyBarGraphPercentage = ({
       <div className="flex flex-col gap-4 rounded-md">
         {investorVariant && (
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-3 text-xs text-[#1E3D73]">
-            {INVESTOR_LEGEND_ITEMS.map((item) => (
+            {(includeWorkation && (rawDataMap.Workation || []).some((value) => value > 0)
+              ? [...INVESTOR_LEGEND_ITEMS.slice(0, -1), { label: "Workation", color: INVESTOR_ACTUAL_COLORS.Workation }, INVESTOR_LEGEND_ITEMS.at(-1)]
+              : INVESTOR_LEGEND_ITEMS).map((item) => (
               <button
                 key={item.label}
                 type="button"

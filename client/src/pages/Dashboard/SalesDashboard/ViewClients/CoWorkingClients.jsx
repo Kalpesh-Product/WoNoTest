@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import AgTable from "../../../../components/AgTable";
 import PageFrame from "../../../../components/Pages/PageFrame";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -7,6 +8,9 @@ import useAxiosPrivate from "../../../../hooks/useAxiosPrivate";
 import { setClientData } from "../../../../redux/slices/salesSlice";
 import { setSelectedClient } from "../../../../redux/slices/clientSlice";
 import { Chip } from "@mui/material";
+import { toast } from "sonner";
+import ThreeDotMenu from "../../../../components/ThreeDotMenu";
+import { HiPencilSquare } from "react-icons/hi2";
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -50,12 +54,34 @@ const calculateAgreementExpiry = (startDate, endDate) => {
   return `${remainingDays}/${totalDays} ${totalDays === 1 ? "day" : "days"}`;
 };
 
-const CoWorkingClients = () => {
+const getCoworkingClientType = (client) => {
+  const clientType = String(client?.clientType || "")
+    .trim()
+    .toLowerCase();
+
+  if (clientType) return clientType;
+
+  return String(client?.billingFrequency || "").trim().toLowerCase() === "monthly"
+    ? "flexy desk client"
+    : "annual client";
+};
+
+const isFlexibleDeskClient = (client) =>
+  ["flexy desk client", "flexi desk client", "flexible desk client"].includes(
+    getCoworkingClientType(client),
+  );
+
+const isAnnualClient = (client) =>
+  getCoworkingClientType(client) === "annual client";
+
+const CoWorkingClients = ({ clientSegment = "coworking" }) => {
+  const isFlexibleDeskView = clientSegment === "flexible-desk";
   const navigate = useNavigate();
   const clientsData = useSelector((state) => state.sales.clientsData);
   const location = useLocation();
   const dispatch = useDispatch();
   const axios = useAxiosPrivate();
+  const queryClient = useQueryClient();
   useEffect(() => {
     const fetchClients = async () => {
       try {
@@ -68,14 +94,64 @@ const CoWorkingClients = () => {
 
     fetchClients();
   }, [axios, dispatch]);
+
+  const {
+    mutate: updateClientStatus,
+    isPending: isStatusUpdating,
+    variables: statusVariables,
+  } = useMutation({
+    mutationFn: async ({ id, isActive }) => {
+      const response = await axios.patch(
+        `/api/sales/co-working-client/${id}/status`,
+        { isActive },
+      );
+      return response.data;
+    },
+    onMutate: ({ id, isActive }) => {
+      const previousClients = clientsData;
+      dispatch(
+        setClientData(
+          clientsData.map((client) =>
+            String(client?._id) === String(id)
+              ? { ...client, isActive }
+              : client,
+          ),
+        ),
+      );
+      return { previousClients };
+    },
+    onSuccess: async (response, { id }) => {
+      await queryClient.invalidateQueries({
+        queryKey: ["coworking-client-history", id],
+        refetchType: "all",
+      });
+      toast.success(response?.message || "Client status updated successfully");
+    },
+    onError: (error, _variables, context) => {
+      if (context?.previousClients) {
+        dispatch(setClientData(context.previousClients));
+      }
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Failed to update client status",
+      );
+    },
+  });
+
   const handleClickRow = (clientData) => {
     dispatch(setSelectedClient(clientData));
     const isMixBag = location.pathname.includes("mix-bag");
     const isRevenueBasePath =
       location.pathname.endsWith("/co-working") ||
-      location.pathname.endsWith("/co-working/");
+      location.pathname.endsWith("/co-working/") ||
+      location.pathname.endsWith("/flexible-desk") ||
+      location.pathname.endsWith("/flexible-desk/");
+    const isCoworkingSummaryPath = location.pathname.endsWith(
+      "/co-working/client-details",
+    );
 
-    if (isMixBag && isRevenueBasePath) {
+    if ((isMixBag && isRevenueBasePath) || isCoworkingSummaryPath) {
       navigate(
         `/app/dashboard/sales-dashboard/mix-bag/clients/co-working/${clientData.clientName}`,
         { replace: true },
@@ -85,6 +161,29 @@ const CoWorkingClients = () => {
         `/app/dashboard/sales-dashboard/clients/co-working/${clientData.clientName}`,
       );
     }
+  };
+
+  const handleToggleClientStatus = (clientData) => {
+    if (!clientData?._id) {
+      toast.error("Unable to find selected client");
+      return;
+    }
+
+    updateClientStatus({
+      id: clientData._id,
+      isActive: !clientData.isActive,
+    });
+  };
+
+  const handleViewHistory = (clientData) => {
+    navigate(
+      `/app/dashboard/sales-dashboard/mix-bag/clients/co-working/coworking-client-history/${clientData._id}`,
+      {
+        state: {
+          breadcrumbLabel: clientData.clientName || "Coworking Client History",
+        },
+      },
+    );
   };
   const viewEmployeeColumns = [
     { field: "id", headerName: "Sr No",width:150 },
@@ -117,7 +216,6 @@ const CoWorkingClients = () => {
      {
       field: "status",
       headerName: "Status",
-      sort: 'desc',
       flex: 1,
       pinned:"right",
       cellRenderer: (params) => {
@@ -140,13 +238,75 @@ const CoWorkingClients = () => {
         );
       },
     },
+    {
+      field: "actions",
+      headerName: "Actions",
+      pinned: "right",
+      minWidth: 150,
+      sortable: false,
+      filter: false,
+      cellRenderer: (params) => {
+        const isActive = Boolean(params.data?.isActive);
+        const isThisStatusUpdating =
+          isStatusUpdating &&
+          String(statusVariables?.id) === String(params.data?._id);
+
+        return (
+          <div className="flex h-full items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleToggleClientStatus(params.data)}
+              disabled={isThisStatusUpdating}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:cursor-wait disabled:opacity-80 ${
+                isActive ? "bg-green-500" : "bg-gray-300"
+              }`}
+              role="switch"
+              aria-checked={isActive}
+              aria-busy={isThisStatusUpdating}
+              aria-label={`${isActive ? "Deactivate" : "Activate"} ${params.data?.clientName || "client"}`}
+              title={isActive ? "Mark As Inactive" : "Mark As Active"}
+            >
+              <span
+                aria-hidden="true"
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ease-in-out ${
+                  isActive ? "translate-x-[18px]" : "translate-x-0.5"
+                }`}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleClickRow(params.data)}
+              className="flex h-8 w-8 items-center justify-center text-black hover:text-primary"
+              aria-label={`Edit ${params.data?.clientName || "client"}`}
+              title="Edit"
+            >
+              <HiPencilSquare size={26} />
+            </button>
+            <ThreeDotMenu
+              rowId={params.data?._id}
+              menuItems={[
+                {
+                  label: "View History",
+                  onClick: () => handleViewHistory(params.data),
+                },
+              ]}
+            />
+          </div>
+        );
+      },
+    },
   ];
 
-  const sortedClients = [...clientsData].sort((a, b) => {
-    const desksA = Number(a.openDesks || 0) + Number(a.cabinDesks || 0);
-    const desksB = Number(b.openDesks || 0) + Number(b.cabinDesks || 0);
-    return desksB - desksA; // Descending
-  });
+  const displayedClients = isFlexibleDeskView
+    ? clientsData.filter(isFlexibleDeskClient)
+    : clientsData.filter(isAnnualClient);
+  const sortedClients = [...displayedClients].sort((firstClient, secondClient) =>
+    String(firstClient?.clientName || "").localeCompare(
+      String(secondClient?.clientName || ""),
+      undefined,
+      { sensitivity: "base", numeric: true },
+    ),
+  );
   const tableData = sortedClients.map((item, index) => ({
     ...item,
     id: index + 1,
@@ -168,7 +328,11 @@ const CoWorkingClients = () => {
     // openDesks: item.openDesks,
     // totalDesks: item.totalDesks,
     desks: Number(item.openDesks || 0) + Number(item.cabinDesks),
-    clientType: item.clientType || "",
+    clientType:
+      String(item.clientType || "").trim() ||
+      (item.billingFrequency === "Monthly"
+        ? "Flexy Desk Client"
+        : "Annual Client"),
     occupancy: (
       ((Number(item.openDesks || 0) + Number(item.cabinDesks)) / 589) *
       100
@@ -196,6 +360,9 @@ const CoWorkingClients = () => {
     occupiedImage: item.occupiedImage?.imageUrl,
     members: item.members || [],
   }));
+  const totalClientCount = tableData.length;
+  const activeClientCount = tableData.filter((client) => client.isActive).length;
+  const inactiveClientCount = totalClientCount - activeClientCount;
 
   return (
     <div className="p-4">
@@ -203,7 +370,27 @@ const CoWorkingClients = () => {
         <PageFrame>
           <AgTable
             search={true}
-            tableTitle={"CO-WORKING CLIENT DETAILS"}
+            tableTitle={
+              isFlexibleDeskView
+                ? "FLEXIBLE DESK CLIENT DETAILS"
+                : "CO-WORKING CLIENT DETAILS"
+            }
+            titleRightContent={
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <div className="flex items-center justify-center gap-1 rounded-lg border border-[#aec6fb] bg-[#dbe4ff] px-3 py-1.5 text-sm font-pmedium uppercase text-[#274784]">
+                  <div>Total :</div>
+                  <div>{totalClientCount}</div>
+                </div>
+                <div className="flex items-center justify-center gap-1 rounded-lg border border-[#a9ddba] bg-[#d8f0df] px-3 py-1.5 text-sm font-pmedium uppercase text-[#16784d]">
+                  <div>Active :</div>
+                  <div>{activeClientCount}</div>
+                </div>
+                <div className="flex items-center justify-center gap-1 rounded-lg border border-[#f3b7a8] bg-[#fce8e3] px-3 py-1.5 text-sm font-pmedium uppercase text-[#d96b4f]">
+                  <div>Inactive :</div>
+                  <div>{inactiveClientCount}</div>
+                </div>
+              </div>
+            }
             buttonTitle={"Add Client"}
             handleClick={() =>
               navigate(
