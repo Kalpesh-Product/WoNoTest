@@ -65,7 +65,7 @@ if (isQueueEnabled) {
 
 require("./listeners/logEventListener");
 const app = express();
-const PORT = process.env.PORT || 5009;
+const PORT = process.env.PORT || 5008;
 app.set("trust proxy", true);
 
 app.use(credentials);
